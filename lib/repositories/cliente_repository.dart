@@ -1,3 +1,5 @@
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestList, PostgrestTransformBuilder;
+
 import '../config/supabase_config.dart';
 import '../models/cliente.dart';
 import '../models/pet.dart';
@@ -39,10 +41,28 @@ class ClienteRepository {
   /// [empresaId]: a RLS também libera o próprio cadastro de quem é cliente em
   /// outra loja (`clientes_cliente_le_proprio`, é o que o site usa). Sem este
   /// filtro, esse cadastro de fora entrava na lista de clientes do Gestor.
+  ///
+  /// Em páginas de 1000: o Supabase devolve no máximo 1000 linhas por
+  /// consulta. Sem isso, com 5.937 clientes (27/11), quem vinha depois dos
+  /// 1000 primeiros em ordem alfabética sumia da busca (achado real 29/11,
+  /// "Mariana" era a nº 3.880).
   Future<List<Cliente>> listar({String? empresaId}) async {
+    const tamanhoPagina = 1000;
+    final linhas = <Map<String, dynamic>>[];
+    var inicio = 0;
+    while (true) {
+      final pagina = await _consultaListar(empresaId).range(inicio, inicio + tamanhoPagina - 1);
+      linhas.addAll(List<Map<String, dynamic>>.from(pagina));
+      if (pagina.length < tamanhoPagina) break;
+      inicio += tamanhoPagina;
+    }
+    return linhas.map(Cliente.fromSupabase).toList();
+  }
+
+  PostgrestTransformBuilder<PostgrestList> _consultaListar(String? empresaId) {
     var consulta = supabase.from('clientes').select(_selectComPets).isFilter('deleted_at', null);
     if (empresaId != null) consulta = consulta.eq('empresa_id', empresaId);
-    final data = await consulta
+    return consulta
         // Cadastros "consultivos" do histórico do Kyte (sem login, nunca
         // fazem pedido novo) — ficam fora da lista padrão (que alimenta
         // busca de venda/entrega, onde não faz sentido escolher um deles)
@@ -57,11 +77,10 @@ class ClienteRepository {
         // pedidos reais invisível na busca). `.or()` cobre os dois casos:
         // null OU diferente de 'kyte_historico'.
         .or('canal_origem.is.null,canal_origem.neq.kyte_historico')
-        .order('nome', ascending: true);
-
-    return (data as List)
-        .map((row) => Cliente.fromSupabase(row as Map<String, dynamic>))
-        .toList();
+        .order('nome', ascending: true)
+        // Desempate estável: nome repetido sem isso pode repetir ou sumir
+        // entre uma página e outra.
+        .order('id', ascending: true);
   }
 
   /// Só os cadastros "consultivos" do histórico do Kyte (ver
