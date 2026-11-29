@@ -47,6 +47,17 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
   List<Cliente> _clientesFiltrados = [];
   bool _carregandoClientes = true;
 
+  // Busca com ~6 mil clientes (29/11): normalizar (acento/minúscula) a lista
+  // inteira a cada tecla e desenhar centenas de resultados travava a tela.
+  // Texto normalizado fica pronto por lista carregada; a busca espera uma
+  // pausa curta na digitação; a tela mostra no máximo [_maxResultados].
+  static const _maxResultados = 30;
+  Timer? _debounceBusca;
+  List<Cliente>? _indiceDe;
+  List<String> _indiceTexto = const [];
+  List<Cliente>? _indiceKyteDe;
+  List<String> _indiceKyteTexto = const [];
+
   /// Última mensagem no WhatsApp por cliente (últimos 3 dias). A lista sem busca
   /// mostra primeiro quem está conversando agora — antes eram só os últimos
   /// cadastrados, e cliente antigo falando no WhatsApp não aparecia (Lucas, 25/11).
@@ -104,6 +115,7 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
 
   @override
   void dispose() {
+    _debounceBusca?.cancel();
     _buscaClienteController.dispose();
     super.dispose();
   }
@@ -146,16 +158,33 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
   }
 
   void _filtrarClientes(String texto, List<Cliente> todosClientes) {
-    final filtrados = todosClientes.where((c) {
-      final textoCompleto = [c.nome, c.celular, c.enderecoCompleto].join(' ');
-      return contemTodasPalavras(textoCompleto, texto);
-    }).toList();
-    final kyteEncontrados = texto.trim().isEmpty
+    if (!identical(_indiceDe, todosClientes)) {
+      _indiceDe = todosClientes;
+      _indiceTexto = [
+        for (final c in todosClientes) normalizarBusca([c.nome, c.celular, c.enderecoCompleto].join(' ')),
+      ];
+    }
+    if (!identical(_indiceKyteDe, _todosClientesKyte)) {
+      _indiceKyteDe = _todosClientesKyte;
+      _indiceKyteTexto = [
+        for (final c in _todosClientesKyte) normalizarBusca([c.nome, c.telefoneKyte ?? ''].join(' ')),
+      ];
+    }
+    final termo = normalizarBusca(texto).trim();
+    final palavras = termo.isEmpty ? const <String>[] : termo.split(RegExp(r'\s+'));
+    bool bate(String alvo) => palavras.every(alvo.contains);
+    // Busca vazia = volta pros recentes. Antes devolvia a lista inteira e,
+    // ao apagar o texto, a tela tentava desenhar os ~6 mil de uma vez.
+    final filtrados = palavras.isEmpty ? <Cliente>[] : <Cliente>[
+      for (var i = 0; i < todosClientes.length; i++)
+        if (bate(_indiceTexto[i])) todosClientes[i],
+    ];
+    final kyteEncontrados = palavras.isEmpty
         ? <Cliente>[]
-        : _todosClientesKyte.where((c) {
-            final textoCompleto = [c.nome, c.telefoneKyte ?? ''].join(' ');
-            return contemTodasPalavras(textoCompleto, texto);
-          }).toList();
+        : <Cliente>[
+            for (var i = 0; i < _todosClientesKyte.length; i++)
+              if (bate(_indiceKyteTexto[i])) _todosClientesKyte[i],
+          ];
     // Kyte já vinculado (pessoa_id) = o cliente tem cadastro de verdade, só
     // que com outro nome (ex.: "Mariana Meira Rabello" no Kyte, "Mariana" no
     // site — achado real 29/11). Mostra o cadastro principal na lista normal
@@ -167,6 +196,15 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
         filtrados.add(principal);
       }
     }
+    // Quem já comprou primeiro (mais recente no topo); sem compra, fica na
+    // ordem alfabética depois. Com o limite de 30 na tela, cliente de verdade
+    // não pode ficar atrás de contato que nunca pediu.
+    final semCompra = DateTime(0);
+    final ordemOriginal = {for (var i = 0; i < filtrados.length; i++) filtrados[i].idCliente: i};
+    filtrados.sort((a, b) {
+      final porCompra = (b.ultimaCompra ?? semCompra).compareTo(a.ultimaCompra ?? semCompra);
+      return porCompra != 0 ? porCompra : ordemOriginal[a.idCliente]!.compareTo(ordemOriginal[b.idCliente]!);
+    });
     setState(() {
       _clientesFiltrados = filtrados;
       _clientesKyteFiltrados = kyteEncontrados.where((k) => k.pessoaId == null).toList();
@@ -225,6 +263,7 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
   }
 
   Future<void> _selecionarCliente(Cliente cliente) async {
+    _debounceBusca?.cancel();
     setState(() {
       _clienteSelecionado = cliente;
       _buscaClienteController.text = cliente.nome;
@@ -368,23 +407,34 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
     final clienteProvider = context.watch<ClientProvider>();
     final todosClientes = clienteProvider.clientes;
     // A lista geral vem em ordem alfabética (certo pra buscar por nome). Sem
-    // busca, mostra os mais recentes: quem falou no WhatsApp por último ou foi
-    // cadastrado por último (quem acabou de criar o cliente durante a venda).
+    // busca, mostra os mais recentes: quem falou no WhatsApp por último, quem
+    // comprou por último, ou quem foi cadastrado nas últimas 24 h (acabou de
+    // criar o cliente durante a venda). Cadastro mais velho não conta: o lote
+    // de 5.454 contatos sem pedido criado em 27/11 tomava todos os lugares.
+    final limiteCadastro = DateTime.now().subtract(const Duration(hours: 24));
     DateTime recencia(Cliente c) {
-      final conversa = _ultimaConversa[c.idCliente];
-      final cadastro = c.dataCadastro ?? DateTime(0);
-      return conversa != null && conversa.isAfter(cadastro) ? conversa : cadastro;
+      var r = DateTime(0);
+      for (final d in [
+        _ultimaConversa[c.idCliente],
+        c.ultimaCompra,
+        if (c.dataCadastro != null && c.dataCadastro!.isAfter(limiteCadastro)) c.dataCadastro,
+      ]) {
+        if (d != null && d.isAfter(r)) r = d;
+      }
+      return r;
     }
 
-    final clientesParaMostrar = _buscaClienteController.text.isEmpty && _clientesFiltrados.isEmpty
-        ? (todosClientes
-                // números do simulador de testes da atendente (55219000000xx) não entram na lista rápida
-                .where((c) => !c.celular.replaceAll(RegExp(r'\D'), '').contains('219000000'))
-                .toList()
-              ..sort((a, b) => recencia(b).compareTo(recencia(a))))
+    final mostrandoRecentes = _buscaClienteController.text.isEmpty && _clientesFiltrados.isEmpty;
+    final clientesParaMostrar = mostrandoRecentes
+        ? ([
+            for (final c in todosClientes)
+              // números do simulador de testes da atendente (55219000000xx) não entram na lista rápida
+              if (!c.celular.replaceAll(RegExp(r'\D'), '').contains('219000000')) (c, recencia(c)),
+          ]..sort((a, b) => b.$2.compareTo(a.$2)))
             .take(8)
+            .map((e) => e.$1)
             .toList()
-        : _clientesFiltrados;
+        : _clientesFiltrados.take(_maxResultados).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -421,7 +471,10 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
                 ),
                 onChanged: (texto) {
                   setState(() {});
-                  _filtrarClientes(texto, todosClientes);
+                  _debounceBusca?.cancel();
+                  _debounceBusca = Timer(const Duration(milliseconds: 200), () {
+                    if (mounted) _filtrarClientes(texto, context.read<ClientProvider>().clientes);
+                  });
                 },
               ),
               const SizedBox(height: 8),
@@ -451,6 +504,14 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
                       onTap: () => _selecionarCliente(cliente),
                     );
                   },
+                ),
+              if (!mostrandoRecentes && _clientesFiltrados.length > _maxResultados)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    'Mostrando $_maxResultados de ${_clientesFiltrados.length} — digite mais (sobrenome, telefone ou rua).',
+                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ),
                 ),
 
               if (_clientesKyteFiltrados.isNotEmpty) ...[
