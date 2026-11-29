@@ -146,17 +146,30 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
   }
 
   void _filtrarClientes(String texto, List<Cliente> todosClientes) {
+    final filtrados = todosClientes.where((c) {
+      final textoCompleto = [c.nome, c.celular, c.enderecoCompleto].join(' ');
+      return contemTodasPalavras(textoCompleto, texto);
+    }).toList();
+    final kyteEncontrados = texto.trim().isEmpty
+        ? <Cliente>[]
+        : _todosClientesKyte.where((c) {
+            final textoCompleto = [c.nome, c.telefoneKyte ?? ''].join(' ');
+            return contemTodasPalavras(textoCompleto, texto);
+          }).toList();
+    // Kyte já vinculado (pessoa_id) = o cliente tem cadastro de verdade, só
+    // que com outro nome (ex.: "Mariana Meira Rabello" no Kyte, "Mariana" no
+    // site — achado real 29/11). Mostra o cadastro principal na lista normal
+    // em vez do Kyte, que dava "já está vinculado a outra conta" ao usar.
+    final idsFiltrados = filtrados.map((c) => c.idCliente).toSet();
+    for (final k in kyteEncontrados.where((k) => k.pessoaId != null)) {
+      final principal = todosClientes.where((c) => c.idCliente == k.pessoaId).firstOrNull;
+      if (principal != null && idsFiltrados.add(principal.idCliente)) {
+        filtrados.add(principal);
+      }
+    }
     setState(() {
-      _clientesFiltrados = todosClientes.where((c) {
-        final textoCompleto = [c.nome, c.celular, c.enderecoCompleto].join(' ');
-        return contemTodasPalavras(textoCompleto, texto);
-      }).toList();
-      _clientesKyteFiltrados = texto.trim().isEmpty
-          ? []
-          : _todosClientesKyte.where((c) {
-              final textoCompleto = [c.nome, c.telefoneKyte ?? ''].join(' ');
-              return contemTodasPalavras(textoCompleto, texto);
-            }).toList();
+      _clientesFiltrados = filtrados;
+      _clientesKyteFiltrados = kyteEncontrados.where((k) => k.pessoaId == null).toList();
     });
   }
 
