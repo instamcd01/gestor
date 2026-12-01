@@ -172,11 +172,15 @@ as $function$
       l.entregue_em + interval '1 millisecond'
     from convite_livre_base l
     cross join lateral (select case when l.ifood then
-        'Oi, ' || l.n_cl || '! 🐾 Aqui é da ' || l.loja || ', quem separou e entregou seu pedido do iFood. '
+        'Oi, ' || l.n_cl || '! 🐾 Aqui é da ' || l.loja || '. '
         || 'Sabia que no nosso site o mesmo pedido sai mais barato que no app? E no 1º pedido por lá ainda tem R$ 10 de desconto com o código APP10 😉'
       else
-        'Oi, ' || l.n_cl || '! 🐾 Fiz essa imagem com o seu código pra você: encaminha pros amigos com pet ou posta no seu status 😉 '
-        || 'Cada amigo ganha R$ ' || l.v_amigo || ' no 1º pedido pelo site e você ganha R$ ' || l.v_ind || ' de PetCash por amigo 💛'
+        'Oi, ' || l.n_cl || E'! 🐾 Sabia que a ração do seu pet pode sair *de graça*? 🎁
+
+'
+        || 'É só compartilhar essa imagem com os amigos que têm pet (ou postar no seu status). '
+        || 'Quem fizer o 1º pedido pelo site com o seu código ganha R$ ' || l.v_amigo || ' de desconto, e você ganha R$ '
+        || l.v_ind || ' de PetCash por amigo, até *R$ ' || l.v_teto || ' por mês* pra gastar aqui 💛'
       end as txt) t
     where l.codigo is not null
   ),
