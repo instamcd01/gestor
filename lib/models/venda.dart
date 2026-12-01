@@ -108,6 +108,7 @@ class Venda {
   final double? jurosParcelamento; // juros já cobrado e somado no valorTotal, calculado no servidor a partir de empresas.taxas_parcelamento
   final double? custoEmbalagem; // pedidos.custo_embalagem_valor — calculado por calcular_custos_operacionais_pedido() a partir de empresas.custo_embalagem_padrao
   final double? taxaMaquininha; // pedidos.taxa_maquininha_valor — só cartão cobrado na entrega/loja física (não cobre Mercado Pago online nem marketplace)
+  final double? impostoVenda; // pedidos.imposto_valor — imposto sobre a venda (empresas.imposto_venda_percentual), null se a loja não configurou
   final double? custoEntregaReal; // pedidos.custo_entrega_valor — custo real de entrega própria (modo fixo/km configurado em empresas), null se retirada/modo ainda não suportado
   final double? taxaComissaoMarketplace; // marketplace_pedidos.taxa_comissao — comissão real cobrada pelo iFood/99Food, calculada por calcular_comissao_marketplace()
   final double? taxaGatewayMarketplace; // marketplace_pedidos.taxa_gateway — taxa de pagamento online do marketplace (ex: 3,5% do contrato do iFood), separada da comissão
@@ -213,6 +214,7 @@ class Venda {
     this.custoEmbalagem,
     this.taxaMaquininha,
     this.custoEntregaReal,
+    this.impostoVenda,
     this.taxaComissaoMarketplace,
     this.taxaGatewayMarketplace,
     this.promocaoReembolsadaIfood,
@@ -305,6 +307,7 @@ class Venda {
     double? custoEmbalagem,
     double? taxaMaquininha,
     double? custoEntregaReal,
+    double? impostoVenda,
     double? taxaComissaoMarketplace,
     double? taxaGatewayMarketplace,
     double? promocaoReembolsadaIfood,
@@ -388,6 +391,7 @@ class Venda {
       custoEmbalagem: custoEmbalagem ?? this.custoEmbalagem,
       taxaMaquininha: taxaMaquininha ?? this.taxaMaquininha,
       custoEntregaReal: custoEntregaReal ?? this.custoEntregaReal,
+      impostoVenda: impostoVenda ?? this.impostoVenda,
       taxaComissaoMarketplace: taxaComissaoMarketplace ?? this.taxaComissaoMarketplace,
       taxaGatewayMarketplace: taxaGatewayMarketplace ?? this.taxaGatewayMarketplace,
       promocaoReembolsadaIfood: promocaoReembolsadaIfood ?? this.promocaoReembolsadaIfood,
@@ -482,6 +486,7 @@ class Venda {
         (custoEmbalagem ?? 0) -
         (plataformaEntrega ? 0 : (custoEntregaReal ?? 0)) -
         (taxaMaquininha ?? 0) -
+        (impostoVenda ?? 0) -
         (mercadoPagoTaxa ?? 0) -
         (ehPlataformaDelivery ? (taxaComissaoMarketplace ?? 0) : 0) -
         (ehPlataformaDelivery ? (taxaGatewayMarketplace ?? 0) : 0) +

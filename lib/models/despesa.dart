@@ -11,6 +11,8 @@ const categoriasDespesaSugeridas = [
   'Fornecedores',
   'Salários',
   'Impostos',
+  'Imposto do mês (DAS)',
+  'Contabilidade',
   'Utilidades',
   'Marketing',
   'Manutenção',

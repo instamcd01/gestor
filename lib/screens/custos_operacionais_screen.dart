@@ -49,6 +49,9 @@ class _CustosOperacionaisScreenState extends State<CustosOperacionaisScreen> {
   final _taxaDebitoController = TextEditingController();
   final _custoEmbalagemController = TextEditingController();
   final _entregaValorController = TextEditingController();
+  final _impostoController = TextEditingController();
+  double? _impostoOriginal;
+  DateTime? _impostoInicio;
 
   // Custo real da moto + pagamento ao entregador — alimenta a análise de
   // Rentabilidade por Zona (Estatísticas), não o cálculo automático de
@@ -85,6 +88,7 @@ class _CustosOperacionaisScreenState extends State<CustosOperacionaisScreen> {
     _taxaDebitoController.dispose();
     _custoEmbalagemController.dispose();
     _entregaValorController.dispose();
+    _impostoController.dispose();
     _motoValorController.dispose();
     _motoConsumoController.dispose();
     _motoCombustivelPrecoController.dispose();
@@ -117,7 +121,7 @@ class _CustosOperacionaisScreenState extends State<CustosOperacionaisScreen> {
               'moto_valor_compra, moto_consumo_km_por_litro, moto_combustivel_preco_litro, '
               'moto_km_rodado_mes_estimado, moto_manutencao_valor_por_km, '
               'entregador_pagamento_base, entregador_limiar_km_distancia, entregador_bonus_turno_medio, '
-              'media_entregas_por_rota')
+              'media_entregas_por_rota, imposto_venda_percentual, imposto_venda_inicio')
           .eq('id', empresaId)
           .single();
 
@@ -136,6 +140,9 @@ class _CustosOperacionaisScreenState extends State<CustosOperacionaisScreen> {
       _entregadorLimiarKmController.text = _formatarNumero(empresa['entregador_limiar_km_distancia'] as num?) ?? '';
       _entregadorBonusTurnoController.text = _formatarNumero(empresa['entregador_bonus_turno_medio'] as num?) ?? '';
       _mediaEntregasPorRotaController.text = _formatarNumero(empresa['media_entregas_por_rota'] as num?) ?? '';
+      _impostoOriginal = (empresa['imposto_venda_percentual'] as num?)?.toDouble();
+      _impostoController.text = _formatarNumero(empresa['imposto_venda_percentual'] as num?) ?? '';
+      _impostoInicio = DateTime.tryParse(empresa['imposto_venda_inicio']?.toString() ?? '');
 
       final configs = await MarketplaceConfigRepository().listar();
       final marketplacesAtivos = configs.where((c) => c.ativo).toList();
@@ -194,7 +201,14 @@ class _CustosOperacionaisScreenState extends State<CustosOperacionaisScreen> {
 
     setState(() => _salvando = true);
     try {
+      // Imposto: mudou a alíquota → passa a valer a partir de hoje (pedidos
+      // antigos não são recalculados; os já finalizados mantêm o lucro gravado).
+      final imposto = _parseNumero(_impostoController.text);
+      final impostoMudou = imposto != _impostoOriginal;
+      final hojeIso = DateTime.now().toIso8601String().split('T').first;
       await supabase.from('empresas').update({
+        'imposto_venda_percentual': imposto,
+        if (impostoMudou) 'imposto_venda_inicio': imposto == null ? null : hojeIso,
         'taxa_maquininha_credito': _parseNumero(_taxaCreditoController.text),
         'taxa_maquininha_debito': _parseNumero(_taxaDebitoController.text),
         'custo_embalagem_padrao': _parseNumero(_custoEmbalagemController.text),
@@ -239,6 +253,13 @@ class _CustosOperacionaisScreenState extends State<CustosOperacionaisScreen> {
           'percentual_comissao': percentual,
           'taxa_gateway': taxaGateway ?? 0,
           'taxa_fixa': taxaFixa ?? 0,
+        });
+      }
+
+      if (impostoMudou && mounted) {
+        setState(() {
+          _impostoOriginal = imposto;
+          _impostoInicio = imposto == null ? null : DateTime.parse(hojeIso);
         });
       }
 
@@ -333,6 +354,32 @@ class _CustosOperacionaisScreenState extends State<CustosOperacionaisScreen> {
                         TextFormField(
                           controller: _taxaDebitoController,
                           decoration: const InputDecoration(labelText: 'Taxa no débito (%)', suffixText: '%'),
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          validator: _validarPercentual,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    FormSection(
+                      titulo: 'Imposto sobre a venda',
+                      children: [
+                        Text(
+                          'Percentual que sai de cada venda para o imposto (ex.: DAS do Simples Nacional — '
+                          'use a alíquota EFETIVA que o contador informar). É descontado do lucro de cada '
+                          'pedido. Não lance o DAS do mês como despesa comum (use a categoria '
+                          '"Imposto do mês (DAS)", que fica fora da soma), senão conta duas vezes.',
+                          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        ),
+                        TextFormField(
+                          controller: _impostoController,
+                          decoration: InputDecoration(
+                            labelText: 'Imposto por venda (%)',
+                            suffixText: '%',
+                            helperText: _impostoInicio == null
+                                ? 'Vale para os pedidos feitos a partir de quando você salvar'
+                                : 'Valendo para pedidos desde ${_impostoInicio!.day.toString().padLeft(2, '0')}/'
+                                    '${_impostoInicio!.month.toString().padLeft(2, '0')}/${_impostoInicio!.year}',
+                          ),
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           validator: _validarPercentual,
                         ),

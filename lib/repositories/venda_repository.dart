@@ -579,6 +579,7 @@ class VendaRepository {
       custoEmbalagem: (row['custo_embalagem_valor'] as num?)?.toDouble(),
       taxaMaquininha: (row['taxa_maquininha_valor'] as num?)?.toDouble(),
       custoEntregaReal: (row['custo_entrega_valor'] as num?)?.toDouble(),
+      impostoVenda: (row['imposto_valor'] as num?)?.toDouble(),
       taxaComissaoMarketplace: (marketplacePedidoRow?['taxa_comissao'] as num?)?.toDouble(),
       taxaGatewayMarketplace: (marketplacePedidoRow?['taxa_gateway'] as num?)?.toDouble(),
       promocaoReembolsadaIfood: (marketplacePedidoRow?['incentivo_promocional_ifood'] as num?)?.toDouble(),

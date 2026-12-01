@@ -37,6 +37,7 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
   double _custoMaquininha = 0;
   double _custoEntrega = 0;
   double _custoComissao = 0;
+  double _custoImposto = 0;
   double _totalDespesasFixas = 0;
   double _lucroLiquidoReal = 0;
 
@@ -93,6 +94,7 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
         _custoMaquininha = (linha['custo_maquininha'] as num).toDouble();
         _custoEntrega = (linha['custo_entrega'] as num).toDouble();
         _custoComissao = (linha['custo_comissao_marketplace'] as num).toDouble();
+        _custoImposto = ((linha['custo_imposto'] as num?) ?? 0).toDouble();
         _totalDespesasFixas = (linha['total_despesas_fixas'] as num).toDouble();
         _lucroLiquidoReal = (linha['lucro_liquido_real'] as num).toDouble();
         _despesasInfra = List<Map<String, dynamic>>.from(infra as List);
@@ -138,7 +140,7 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
     _carregar();
   }
 
-  double get _totalCustosVariaveis => _custoEmbalagem + _custoMaquininha + _custoEntrega + _custoComissao;
+  double get _totalCustosVariaveis => _custoEmbalagem + _custoMaquininha + _custoEntrega + _custoComissao + _custoImposto;
 
   @override
   Widget build(BuildContext context) {
@@ -269,6 +271,7 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
   Widget _cardBreakdownVariaveis() {
     final itens = [
       ('Comissão de marketplace', _custoComissao),
+      ('Imposto sobre as vendas', _custoImposto),
       ('Taxa de maquininha', _custoMaquininha),
       ('Embalagem', _custoEmbalagem),
       ('Entrega própria', _custoEntrega),

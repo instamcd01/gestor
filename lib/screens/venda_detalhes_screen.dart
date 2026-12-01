@@ -1701,6 +1701,7 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
           if (venda.taxaGatewayMarketplace != null)
             _linhaValor('Taxa de pagamento $plat', -venda.taxaGatewayMarketplace!, currencyFormat, cor: corLaranja),
           if (venda.taxaMaquininha != null) _linhaValor('Taxa maquininha', -venda.taxaMaquininha!, currencyFormat, cor: corLaranja),
+          if (venda.impostoVenda != null) _linhaValor('Imposto sobre a venda', -venda.impostoVenda!, currencyFormat, cor: corLaranja),
           const Divider(height: 20),
           _linhaValor(venda.finalizada && venda.statusPagamento == 'pago' ? 'Lucro líquido real' : 'Lucro líquido (estimado)',
               venda.lucroLiquidoReal, currencyFormat,
@@ -1760,6 +1761,7 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
             if (venda.custoEmbalagem != null ||
                 venda.custoEntregaReal != null ||
                 venda.taxaMaquininha != null ||
+                venda.impostoVenda != null ||
                 venda.mercadoPagoTaxa != null ||
                 venda.valorEntrega > 0 ||
                 (venda.ehPlataformaDelivery && (venda.taxaComissaoMarketplace != null || venda.taxaGatewayMarketplace != null))) ...[
@@ -1778,6 +1780,8 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
                 _linhaValor('Entrega própria (custo)', -venda.custoEntregaReal!, currencyFormat, cor: corLaranja),
               if (venda.taxaMaquininha != null)
                 _linhaValor('Taxa maquininha', -venda.taxaMaquininha!, currencyFormat, cor: corLaranja),
+              if (venda.impostoVenda != null)
+                _linhaValor('Imposto sobre a venda', -venda.impostoVenda!, currencyFormat, cor: corLaranja),
               if (venda.mercadoPagoTaxa != null)
                 _linhaValor('Taxa Mercado Pago', -venda.mercadoPagoTaxa!, currencyFormat, cor: corLaranja),
               if (venda.ehPlataformaDelivery && venda.taxaComissaoMarketplace != null)
