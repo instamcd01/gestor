@@ -137,6 +137,7 @@ as $function$
   convite_base as (
     select a.id, a.empresa_id, ew.phone_number_id, _telefone_whatsapp(cl.telefone) as tel, a.clicado_em, cl.id as cliente_id,
       n.n_cl, e.nome as loja, _valor_curto(e.indicacao_valor_amigo) as v_amigo, _valor_curto(e.indicacao_valor_indicador) as v_ind,
+      _valor_curto(e.indicacao_valor_indicador * coalesce(e.indicacao_limite_mes, 20)) as v_teto,
       'indicacao_convite_v1' = any(e.whatsapp_modelos_ativos) as modelo_ativo,
       -- chave liga/desliga do envio em imagem (só ligar com a rota /convite/<CODIGO> do site no ar)
       'convite_imagem' = any(e.whatsapp_modelos_ativos) as livre_ligado,
@@ -170,8 +171,9 @@ as $function$
     select l.id, l.empresa_id, l.phone_number_id, l.tel, '_livre'::text,
       jsonb_build_object('type', 'image', 'image', jsonb_build_object(
         'link', 'https://' || l.dominio || '/convite/' || l.codigo,
-        'caption', '🐾 R$ ' || l.v_amigo || ' de desconto no seu 1º pedido na ' || l.loja || '! Use o código *' || l.codigo
-          || '* ou peça por este link, que o desconto já entra sozinho: https://' || l.dominio || '/?cupom=' || l.codigo)),
+        'caption', '🐾 Ganhe R$ ' || l.v_amigo || ' no seu 1º pedido na ' || l.loja || ' com o código *' || l.codigo
+          || '*. Pedindo por este link o desconto já entra sozinho: https://' || l.dominio || '/?cupom=' || l.codigo
+          || E'\n\nDepois é a sua vez: indique os amigos e ganhe até R$ ' || l.v_teto || ' por mês de PetCash 💛')),
       '[imagem do convite com o código ' || l.codigo || ']',
       l.clicado_em
     from convite_livre_base l where l.codigo is not null
@@ -251,11 +253,12 @@ $function$;
 
 -- Dados públicos pra imagem do convite (rota do site usa a chave anon):
 -- só código ATIVO de indicação, de loja com o programa ligado.
-create or replace function public.convite_indicacao_dados(p_slug text, p_codigo text)
-returns table(codigo text, primeiro_nome text, valor_amigo numeric, pedido_minimo numeric)
+drop function if exists public.convite_indicacao_dados(text, text);
+create function public.convite_indicacao_dados(p_slug text, p_codigo text)
+returns table(codigo text, primeiro_nome text, valor_amigo numeric, pedido_minimo numeric, valor_indicador numeric, limite_mes integer)
 language sql stable security definer set search_path to 'public' as $$
   select c.codigo, nullif(initcap(split_part(trim(coalesce(cl.nome, '')), ' ', 1)), ''),
-         e.indicacao_valor_amigo, e.indicacao_pedido_minimo
+         e.indicacao_valor_amigo, e.indicacao_pedido_minimo, e.indicacao_valor_indicador, e.indicacao_limite_mes
   from empresas e
   join cupons c on c.empresa_id = e.id and c.codigo = upper(trim(p_codigo))
                 and c.origem = 'indicacao' and c.ativo and c.indicador_cliente_id is not null
