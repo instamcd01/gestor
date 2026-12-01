@@ -152,7 +152,9 @@ as $function$
     -- 1) imagem; a legenda vai junto quando encaminha/posta no status
     select l.id, l.empresa_id, l.phone_number_id, l.tel, '_livre'::text,
       jsonb_build_object('type', 'image', 'image', case when l.ifood then jsonb_build_object(
-        'link', 'https://' || l.dominio || '/convite/panfleto-app10.png?v=1',
+        'link', 'https://' || l.dominio || '/convite/app10?n=' || (select string_agg(case when t.ch ~ '^[A-Za-z0-9]$' then t.ch
+        else regexp_replace(upper(encode(convert_to(t.ch, 'UTF8'), 'hex')), '(..)', '%', 'g') end, '' order by t.i)
+        from regexp_split_to_table(l.n_cl, '') with ordinality t(ch, i)) || '&v=1',
         'caption', '🐾 R$ 10 de desconto no seu 1º pedido pelo site da ' || l.loja || ' com o código *APP10*. '
           || 'Pedindo por este link o desconto já entra sozinho: https://' || l.dominio || '/?cupom=APP10')
       else jsonb_build_object(
