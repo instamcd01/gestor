@@ -10,7 +10,9 @@
 /// o atendente virtual do WhatsApp (`whatsapp_atendente_chamar_dono`, `whatsappAtendimento`)
 /// e, pra `erroSistema`,
 /// `registrarErroSistema` no site (gestor-loja/src/lib/erros.ts) — insere
-/// direto na tabela via service role, sem RPC própria.
+/// direto na tabela via service role, sem RPC própria; e o trigger
+/// `alertar_falha_conta_whatsapp` (recibo "failed" da Meta por problema da
+/// conta: pagamento pendente, bloqueio, limite, modelo pausado).
 /// São as únicas fontes que gravam nessa tabela.
 class TipoNotificacao {
   static const estoqueBaixo = 'estoque_baixo';
