@@ -170,7 +170,8 @@ as $function$
     -- 1) imagem; a legenda é PRO AMIGO (vai junto quando encaminha/posta no status)
     select l.id, l.empresa_id, l.phone_number_id, l.tel, '_livre'::text,
       jsonb_build_object('type', 'image', 'image', jsonb_build_object(
-        'link', 'https://' || l.dominio || '/convite/' || l.codigo,
+        -- a Meta guarda a mídia pelo endereço: mudou o desenho, muda o ?v= (senão vai a imagem antiga)
+        'link', 'https://' || l.dominio || '/convite/' || l.codigo || '?v=2',
         'caption', '🐾 Ganhe R$ ' || l.v_amigo || ' no seu 1º pedido na ' || l.loja || ' com o código *' || l.codigo
           || '*. Pedindo por este link o desconto já entra sozinho: https://' || l.dominio || '/?cupom=' || l.codigo
           || E'\n\nDepois é a sua vez: indique os amigos e ganhe até R$ ' || l.v_teto || ' por mês de PetCash 💛')),
