@@ -1,0 +1,327 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Finanças › Nota Fiscal: liga/desliga a NFC-e, ambiente (teste/produção),
+/// dados do emitente, e-mail do contador (envio automático dos XMLs todo dia 1),
+/// resumo do mês pro DAS e as últimas notas.
+/// CSC e certificado ficam no cofre do banco — aqui só mostra se estão configurados.
+class NotaFiscalConfigScreen extends StatefulWidget {
+  const NotaFiscalConfigScreen({super.key});
+
+  @override
+  State<NotaFiscalConfigScreen> createState() => _NotaFiscalConfigScreenState();
+}
+
+class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
+  final _db = Supabase.instance.client;
+  final _brl = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
+  final _dataHora = DateFormat('dd/MM HH:mm');
+  bool _carregando = true;
+  String? _erro;
+  Map<String, dynamic>? _cfg;
+  List<Map<String, dynamic>> _notas = [];
+  List<Map<String, dynamic>> _envios = [];
+  Map<String, dynamic>? _resumo;
+  DateTime _mesResumo = DateTime(DateTime.now().year, DateTime.now().month);
+
+  final _ctrl = <String, TextEditingController>{
+    for (final k in ['razao_social', 'nome_fantasia', 'ie', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'telefone', 'contador_email'])
+      k: TextEditingController(),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _carregar();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _ctrl.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _carregar() async {
+    setState(() {
+      _carregando = true;
+      _erro = null;
+    });
+    try {
+      final cfg = await _db.from('fiscal_config').select().maybeSingle();
+      final notas = await _db
+          .from('notas_fiscais')
+          .select('id, numero, ambiente, status, motivo, valor_total, emitida_em, created_at, pedidos(numero_sequencial)')
+          .order('created_at', ascending: false)
+          .limit(30);
+      final envios = await _db.from('fiscal_envios_contador').select().order('created_at', ascending: false).limit(6);
+      if (cfg != null) {
+        for (final e in _ctrl.entries) {
+          e.value.text = (cfg[e.key] ?? '').toString();
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _cfg = cfg;
+        _notas = List<Map<String, dynamic>>.from(notas);
+        _envios = List<Map<String, dynamic>>.from(envios);
+        _carregando = false;
+      });
+      _carregarResumo();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _erro = '$e';
+          _carregando = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _carregarResumo() async {
+    final cfg = _cfg;
+    if (cfg == null) return;
+    try {
+      final r = await _db.rpc('fiscal_resumo_mes', params: {
+        'p_empresa': cfg['empresa_id'],
+        'p_mes': DateFormat('yyyy-MM-dd').format(_mesResumo),
+      });
+      if (mounted) setState(() => _resumo = (r as List).isEmpty ? null : Map<String, dynamic>.from(r.first));
+    } catch (_) {}
+  }
+
+  Future<void> _salvar(Map<String, dynamic> campos) async {
+    try {
+      await _db.from('fiscal_config').update({...campos, 'updated_at': DateTime.now().toUtc().toIso8601String()}).eq('empresa_id', _cfg!['empresa_id']);
+      await _carregar();
+      _aviso('Salvo');
+    } catch (e) {
+      _aviso('Não salvou: $e');
+    }
+  }
+
+  Future<bool> _confirmar(String titulo, String texto) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(titulo),
+          content: Text(texto),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Voltar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirmar')),
+          ],
+        ),
+      ) ??
+      false;
+
+  void _aviso(String m) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  Future<void> _enviarContador() async {
+    try {
+      final r = await _db.rpc('fiscal_contador_solicitar');
+      _aviso(r == 'ok' ? 'Pedido de envio registrado — sai em até 1 minuto' : r.toString());
+      await _carregar();
+    } catch (e) {
+      _aviso('Não deu: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Nota Fiscal (NFC-e)'), actions: [
+        IconButton(onPressed: _carregar, icon: const Icon(Icons.refresh), tooltip: 'Atualizar'),
+      ]),
+      body: _carregando
+          ? const Center(child: CircularProgressIndicator())
+          : _erro != null
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('Erro: $_erro')))
+              : _cfg == null
+                  ? const Center(child: Text('Esta loja ainda não tem configuração fiscal. Fale com o suporte da INARI.'))
+                  : Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 900),
+                        child: ListView(padding: const EdgeInsets.all(12), children: [
+                          _cardEmissao(),
+                          _cardResumo(),
+                          _cardContador(),
+                          _cardEmitente(),
+                          _cardNotas(),
+                        ]),
+                      ),
+                    ),
+    );
+  }
+
+  Widget _secao(String titulo, List<Widget> filhos, {IconData? icone}) => Card(
+        margin: const EdgeInsets.only(bottom: 12),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              if (icone != null) ...[Icon(icone, size: 20), const SizedBox(width: 8)],
+              Text(titulo, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ]),
+            const SizedBox(height: 8),
+            ...filhos,
+          ]),
+        ),
+      );
+
+  Widget _cardEmissao() {
+    final c = _cfg!;
+    final producao = c['ambiente'] == 1;
+    final cscOk = (producao ? c['csc_id_producao'] : c['csc_id_homolog']) != null;
+    return _secao('Emissão', icone: Icons.receipt_long, [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Emissão de NFC-e ligada'),
+        subtitle: Text(cscOk ? 'CSC configurado' : 'Falta o CSC da Sefaz — sem ele a nota não sai'),
+        value: c['ativo'] == true,
+        onChanged: (v) async {
+          if (v && !await _confirmar('Ligar a emissão?', 'A partir de agora o botão "Emitir nota" aparece nas vendas.')) return;
+          _salvar({'ativo': v});
+        },
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Emitir automático'),
+        subtitle: const Text('Pedido saiu pra entrega ou foi entregue (balcão) → nota sai sozinha'),
+        value: c['emitir_automatico'] == true,
+        onChanged: c['ativo'] == true ? (v) => _salvar({'emitir_automatico': v}) : null,
+      ),
+      const SizedBox(height: 4),
+      SegmentedButton<int>(
+        segments: const [
+          ButtonSegment(value: 2, label: Text('Teste (homologação)')),
+          ButtonSegment(value: 1, label: Text('Produção (vale de verdade)')),
+        ],
+        selected: {(c['ambiente'] as num?)?.toInt() ?? 2},
+        onSelectionChanged: (s) async {
+          final v = s.first;
+          if (v == 1 &&
+              !await _confirmar('Passar pra produção?', 'As notas passam a valer de verdade na Sefaz e entram no imposto do mês.')) {
+            return;
+          }
+          _salvar({'ambiente': v});
+        },
+      ),
+    ]);
+  }
+
+  Widget _cardResumo() {
+    final r = _resumo;
+    Widget linha(String l, String k) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [Expanded(child: Text(l)), Text(_brl.format((r?[k] as num?) ?? 0))]),
+        );
+    return _secao('Resumo do mês pro DAS (notas de produção)', icone: Icons.calculate_outlined, [
+      Row(children: [
+        IconButton(
+          icon: const Icon(Icons.chevron_left),
+          onPressed: () {
+            setState(() => _mesResumo = DateTime(_mesResumo.year, _mesResumo.month - 1));
+            _carregarResumo();
+          },
+        ),
+        Text(DateFormat('MM/yyyy').format(_mesResumo)),
+        IconButton(
+          icon: const Icon(Icons.chevron_right),
+          onPressed: () {
+            setState(() => _mesResumo = DateTime(_mesResumo.year, _mesResumo.month + 1));
+            _carregarResumo();
+          },
+        ),
+        const Spacer(),
+        Text('${r?['notas'] ?? 0} notas'),
+      ]),
+      linha('Total', 'total'),
+      linha('Com ICMS-ST (fornecedor já pagou o ICMS)', 'receita_icms_st'),
+      linha('Sem ST', 'receita_sem_st'),
+      linha('PIS/COFINS monofásico (remédio, higiene)', 'receita_monofasica'),
+      linha('PIS/COFINS normal', 'receita_nao_monofasica'),
+      const Padding(
+        padding: EdgeInsets.only(top: 6),
+        child: Text('No PGDAS, a receita com ST e a monofásica são separadas e pagam menos imposto. O contador confere.',
+            style: TextStyle(fontSize: 12, color: Colors.grey)),
+      ),
+    ]);
+  }
+
+  Widget _cardContador() {
+    final c = _cfg!;
+    return _secao('Contador', icone: Icons.mark_email_read_outlined, [
+      TextField(controller: _ctrl['contador_email'], decoration: const InputDecoration(labelText: 'E-mail do contador'), keyboardType: TextInputType.emailAddress),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Enviar os XMLs todo dia 1'),
+        subtitle: const Text('Zip com as notas e cancelamentos do mês anterior + resumo'),
+        value: c['contador_envio_auto'] == true,
+        onChanged: (v) => _salvar({'contador_envio_auto': v}),
+      ),
+      Wrap(spacing: 8, children: [
+        FilledButton.tonal(onPressed: () => _salvar({'contador_email': _ctrl['contador_email']!.text.trim()}), child: const Text('Salvar e-mail')),
+        OutlinedButton.icon(onPressed: _enviarContador, icon: const Icon(Icons.send, size: 18), label: const Text('Enviar mês anterior agora')),
+      ]),
+      if (_envios.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        for (final e in _envios)
+          Text(
+            '${(e['mes'] ?? '').toString().substring(0, 7)} · ${e['status']}'
+            '${e['enviado_em'] != null ? ' em ${_dataHora.format(DateTime.parse(e['enviado_em']).toLocal())}' : ''}'
+            '${e['qtd_notas'] != null ? ' · ${e['qtd_notas']} notas' : ''}'
+            '${e['erro'] != null ? ' · ${e['erro']}' : ''}',
+            style: const TextStyle(fontSize: 12),
+          ),
+      ],
+    ]);
+  }
+
+  Widget _cardEmitente() {
+    Widget campo(String k, String l, {int flex = 1}) => Expanded(
+          flex: flex,
+          child: Padding(padding: const EdgeInsets.all(4), child: TextField(controller: _ctrl[k], decoration: InputDecoration(labelText: l))),
+        );
+    return _secao('Dados da empresa na nota', icone: Icons.business_outlined, [
+      Text('CNPJ ${_cfg!['cnpj'] ?? '-'} · Simples Nacional', style: const TextStyle(color: Colors.grey)),
+      Row(children: [campo('razao_social', 'Razão social', flex: 2), campo('nome_fantasia', 'Nome fantasia')]),
+      Row(children: [campo('ie', 'Inscrição estadual'), campo('telefone', 'Telefone')]),
+      Row(children: [campo('logradouro', 'Rua', flex: 3), campo('numero', 'Nº'), campo('complemento', 'Compl.')]),
+      Row(children: [campo('bairro', 'Bairro', flex: 2), campo('cep', 'CEP')]),
+      const SizedBox(height: 8),
+      FilledButton.tonal(
+        onPressed: () => _salvar({
+          for (final k in ['razao_social', 'nome_fantasia', 'ie', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'telefone'])
+            k: _ctrl[k]!.text.trim().isEmpty ? null : _ctrl[k]!.text.trim(),
+        }),
+        child: const Text('Salvar dados'),
+      ),
+    ]);
+  }
+
+  Widget _cardNotas() {
+    const cores = {'autorizada': Colors.green, 'rejeitada': Colors.red, 'erro': Colors.orange, 'cancelada': Colors.grey};
+    return _secao('Últimas notas', icone: Icons.list_alt, [
+      if (_notas.isEmpty) const Text('Nenhuma nota ainda.', style: TextStyle(color: Colors.grey)),
+      for (final n in _notas)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.circle, size: 12, color: cores[n['status']] ?? Colors.blueGrey),
+          title: Text('Nº ${n['numero']}${n['ambiente'] == 2 ? ' (teste)' : ''} · pedido #${(n['pedidos'] as Map?)?['numero_sequencial'] ?? '-'}'
+              ' · ${n['status']}'),
+          subtitle: n['status'] == 'rejeitada' || n['status'] == 'erro' ? Text('${n['motivo'] ?? ''}', maxLines: 2) : null,
+          trailing: Text(
+            '${n['valor_total'] != null ? _brl.format(n['valor_total']) : ''}\n'
+            '${_dataHora.format(DateTime.parse(n['emitida_em'] ?? n['created_at']).toLocal())}',
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
+    ]);
+  }
+}

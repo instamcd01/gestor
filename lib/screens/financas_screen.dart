@@ -14,6 +14,7 @@ import 'entradas_screen.dart';
 import 'fluxo_caixa_screen.dart';
 import 'fornecedores_screen.dart';
 import 'metricas_despesas_screen.dart';
+import 'nota_fiscal_config_screen.dart';
 import 'onde_comprar_screen.dart';
 import 'pedido_compra_lista_screen.dart';
 import 'sugestao_compra_screen.dart';
@@ -76,6 +77,7 @@ class _FinancasScreenState extends State<FinancasScreen> {
             itens: [
               MenuItem('Custos da Operação', Icons.insights_outlined, const CustosOperacaoScreen(), modulos: [Modulos.gestaoFinanceira]),
               MenuItem('Contas a Pagar', Icons.payment_outlined, const DespesasScreen(apenasPendentes: true)),
+              MenuItem('Nota Fiscal (NFC-e)', Icons.receipt_long_outlined, const NotaFiscalConfigScreen(), modulos: [Modulos.gestaoFinanceira]),
               MenuItem('Métricas de Contas a Pagar', Icons.bar_chart_outlined, const MetricasDespesasScreen(), modulos: [Modulos.gestaoFinanceira]),
               MenuItem('Fornecedores', Icons.business_outlined, const FornecedoresScreen(), modulos: [Modulos.compras]),
             ],
