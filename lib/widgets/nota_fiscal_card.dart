@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -111,6 +114,19 @@ class _NotaFiscalCardState extends State<NotaFiscalCard> {
     }
   }
 
+  Future<void> _baixarXml() async {
+    try {
+      final r = await _db.from('notas_fiscais').select('xml, chave').eq('id', _nota!['id']).single();
+      final xml = (r['xml'] ?? '').toString();
+      if (xml.isEmpty) return _aviso('Esta nota ainda não tem XML.');
+      await Share.shareXFiles([
+        XFile.fromData(Uint8List.fromList(utf8.encode(xml)), name: '${r['chave']}-procNFe.xml', mimeType: 'application/xml'),
+      ], text: 'XML da NFC-e ${r['chave']}');
+    } catch (e) {
+      _aviso('Não deu pra baixar o XML: $e');
+    }
+  }
+
   void _aviso(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -179,6 +195,12 @@ class _NotaFiscalCardState extends State<NotaFiscalCard> {
                 onPressed: () => launchUrl(Uri.parse(n!['qrcode_url']), mode: LaunchMode.externalApplication),
                 icon: const Icon(Icons.open_in_new, size: 18),
                 label: const Text('Ver na Sefaz'),
+              ),
+            if (st == 'autorizada' || st == 'cancelada')
+              OutlinedButton.icon(
+                onPressed: _baixarXml,
+                icon: const Icon(Icons.download, size: 18),
+                label: const Text('Baixar XML'),
               ),
             if (podeCancelar)
               OutlinedButton.icon(
