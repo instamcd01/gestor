@@ -42,16 +42,19 @@ class _NotaFiscalCardState extends State<NotaFiscalCard> {
   Future<void> _carregar() async {
     try {
       final cfg = await _db.from('fiscal_config').select('ativo, ambiente').maybeSingle();
+      final ambiente = (cfg?['ambiente'] as num?)?.toInt() ?? 2;
+      // Só a nota do ambiente atual: a de teste não pode esconder o botão de emitir a de produção.
       final notas = await _db
           .from('notas_fiscais')
           .select('id, status, numero, serie, ambiente, chave, motivo, qrcode_url, emitida_em, valor_total')
           .eq('pedido_id', widget.pedidoId)
+          .eq('ambiente', ambiente)
           .order('created_at', ascending: false)
           .limit(1);
       if (!mounted) return;
       setState(() {
         _ativo = cfg?['ativo'] == true;
-        _ambiente = (cfg?['ambiente'] as num?)?.toInt() ?? 2;
+        _ambiente = ambiente;
         _nota = notas.isEmpty ? null : Map<String, dynamic>.from(notas.first);
         _carregando = false;
       });
