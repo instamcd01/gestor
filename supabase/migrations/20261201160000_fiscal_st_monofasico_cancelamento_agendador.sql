@@ -1,0 +1,14 @@
+-- 01/12 (tarde) — aplicado no banco via MCP em 3 passos; aqui consolidado.
+-- (a) fiscal_st_por_fornecedor_e_monofasico: regra por produto pela última nota do fornecedor
+--     (CST 10/30/60/70/201/202/203/500 → CSOSN 500, senão 102; produtos.csosn_fonte='nota_compra');
+--     sem nota: 230910*, 23099010*, 23099030* (biscoito) → 500; resto 102.
+--     PIS/COFINS CST 04 (monofásico) p/ 3003, 3004, 3303–3307, 340111, 340120, 960321; resto 49.
+--     Fontes: RICMS-RJ Livro II Anexo I item 11 (CEST 22.001.00); Consultas SEFAZ-RJ 15/2018, 21/2024, 22/2023;
+--     SC Cosit 594/2017. Payload ganhou 'pis_cst' por item.
+-- (b) fiscal_nfce_cancelamento_agendador_resumo: status 'cancelar', fiscal_nfce_cancelar (24 h, motivo ≥15),
+--     pegar_cancelamentos/cancelamento_resultado, enfileirar checa a loja e reenvia rejeitada/erro,
+--     valor_total ao autorizar, cron 'fiscal-nfce-fila' (1/min, só chama se houver fila; URL/token no Vault:
+--     inari_fiscal_url, inari_fiscal_token), fiscal_resumo_mes (receita ST e monofásica pro PGDAS).
+-- (c) fiscal_cancelamento_xml_separado: notas_fiscais.cancelamento_xml.
+-- Definições atuais: ver pg_get_functiondef no banco (fonte da verdade).
+select 1;

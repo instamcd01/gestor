@@ -26,6 +26,7 @@ import 'recibo_screen.dart';
 import 'separacao_pedido_screen.dart';
 import '../widgets/editar_pedido_menu.dart';
 import '../widgets/reagendar_pedido_dialog.dart';
+import '../widgets/nota_fiscal_card.dart';
 
 class VendaDetalhesScreen extends StatefulWidget {
   final Venda venda;
@@ -926,6 +927,7 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
+        if (venda.idVenda != null) NotaFiscalCard(pedidoId: venda.idVenda!, pedidoCancelado: venda.cancelada),
         if (venda.ehPlataformaDelivery && venda.marketplacePedidoId != null && !venda.cancelada && !venda.finalizada)
           _cardSeparacaoPedido(venda),
         Padding(
