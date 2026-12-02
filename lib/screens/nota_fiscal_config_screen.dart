@@ -26,6 +26,8 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
   List<Map<String, dynamic>> _envios = [];
   Map<String, dynamic>? _resumo;
   DateTime _mesResumo = DateTime(DateTime.now().year, DateTime.now().month);
+  Map<String, dynamic>? _imposto;
+  DateTime _mesImposto = DateTime(DateTime.now().year, DateTime.now().month);
 
   final _ctrl = <String, TextEditingController>{
     for (final k in ['razao_social', 'nome_fantasia', 'ie', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'telefone', 'contador_email'])
@@ -72,6 +74,7 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
         _carregando = false;
       });
       _carregarResumo();
+      _carregarImposto();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -92,6 +95,20 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
       });
       if (mounted) setState(() => _resumo = (r as List).isEmpty ? null : Map<String, dynamic>.from(r.first));
     } catch (_) {}
+  }
+
+  Future<void> _carregarImposto() async {
+    final cfg = _cfg;
+    if (cfg == null) return;
+    try {
+      final r = await _db.rpc('fiscal_estimativa_das', params: {
+        'p_empresa': cfg['empresa_id'],
+        'p_mes': DateFormat('yyyy-MM-dd').format(_mesImposto),
+      });
+      if (mounted) setState(() => _imposto = Map<String, dynamic>.from(r as Map));
+    } catch (e) {
+      if (mounted) setState(() => _imposto = {'erro': '$e'});
+    }
   }
 
   Future<void> _salvar(Map<String, dynamic> campos) async {
@@ -148,6 +165,7 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 900),
                         child: ListView(padding: const EdgeInsets.all(12), children: [
+                          _cardImposto(),
                           _cardEmissao(),
                           _cardResumo(),
                           _cardContador(),
@@ -212,6 +230,97 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
           _salvar({'ambiente': v});
         },
       ),
+    ]);
+  }
+
+  /// Guia do Simples (DAS) estimada pelo faturamento das vendas + INSS do pró-labore.
+  Widget _cardImposto() {
+    final r = _imposto;
+    final dia = DateFormat('dd/MM/yyyy');
+    double n(String k) => (r?[k] as num?)?.toDouble() ?? 0;
+    String pct(dynamic v) => '${NumberFormat('0.00', 'pt_BR').format((v as num?) ?? 0)}%';
+    Widget linha(String l, String v, {bool negrito = false, Color? cor}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(child: Text(l, style: TextStyle(fontWeight: negrito ? FontWeight.bold : null, color: cor))),
+            Text(v, style: TextStyle(fontWeight: negrito ? FontWeight.bold : null, color: cor)),
+          ]),
+        );
+    const cinza = TextStyle(fontSize: 12, color: Colors.grey);
+    final andamento = r?['em_andamento'] == true;
+    final declarado = r?['das_declarado'] as num?;
+    final pagoEm = DateTime.tryParse('${r?['das_pago_em'] ?? ''}');
+    final vencDas = DateTime.tryParse('${r?['das_vencimento'] ?? ''}');
+    final vencInss = DateTime.tryParse('${r?['inss_pro_labore_vencimento'] ?? ''}');
+    final falta = n('teto_faixa_proxima') - n('rbt12');
+    return _secao('Imposto do mês (guia do Simples)', icone: Icons.account_balance_outlined, [
+      Row(children: [
+        IconButton(
+          icon: const Icon(Icons.chevron_left),
+          onPressed: () {
+            setState(() => _mesImposto = DateTime(_mesImposto.year, _mesImposto.month - 1));
+            _carregarImposto();
+          },
+        ),
+        Text(DateFormat('MM/yyyy').format(_mesImposto)),
+        IconButton(
+          icon: const Icon(Icons.chevron_right),
+          onPressed: () {
+            setState(() => _mesImposto = DateTime(_mesImposto.year, _mesImposto.month + 1));
+            _carregarImposto();
+          },
+        ),
+        const Spacer(),
+        if (andamento) Text('mês em andamento · ${r?['dias_passados']}/${r?['dias_mes']} dias', style: cinza),
+      ]),
+      if (r == null)
+        const LinearProgressIndicator()
+      else if (r['erro'] != null)
+        Text('Não calculou: ${r['erro']}', style: const TextStyle(color: Colors.red))
+      else ...[
+        linha('Faturamento ${andamento ? 'até agora' : 'do mês'}', _brl.format(n('receita_total'))),
+        linha('   com ICMS-ST (ração, petisco, sachê)', _brl.format(n('receita_st')), cor: Colors.grey),
+        linha('   sem ST (inclui frete)', _brl.format(n('receita_sem_st')), cor: Colors.grey),
+        const Divider(),
+        linha(declarado != null ? 'DAS calculado' : (andamento ? 'DAS até agora' : 'DAS estimado'), _brl.format(n('das_estimado')),
+            negrito: declarado == null),
+        if (andamento && r['das_projetado_mes'] != null)
+          linha('Projeção do mês inteiro (no ritmo atual)', _brl.format(n('das_projetado_mes')), negrito: true, cor: Colors.deepOrange),
+        if (declarado != null)
+          linha(pagoEm != null ? 'Guia do contador · paga em ${dia.format(pagoEm)}' : 'Guia do contador (a pagar)', _brl.format(declarado),
+              negrito: true, cor: pagoEm != null ? Colors.green : Colors.deepOrange),
+        if (vencDas != null) Text('Vence ${dia.format(vencDas)} (dia 20 ou o próximo dia útil)', style: cinza),
+        const SizedBox(height: 6),
+        Wrap(spacing: 12, runSpacing: 2, children: [
+          for (final t in (r['tributos'] as List? ?? const []))
+            Text('${t['tributo']} ${_brl.format((t['valor'] as num?) ?? 0)}', style: const TextStyle(fontSize: 12)),
+        ]),
+        const SizedBox(height: 4),
+        Text(
+          'Alíquota efetiva ${pct(r['aliquota_efetiva'])} (faixa ${r['faixa']}, últimos 12 meses ${_brl.format(n('rbt12'))}) · '
+          'na prática ${pct(r['percentual_sobre_venda'])} do que você vende, porque a ração com ST não paga a parte do ICMS.',
+          style: cinza,
+        ),
+        if (falta > 0 && falta < 60000)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('Faltam ${_brl.format(falta)} nos últimos 12 meses pra passar de faixa: a alíquota sobe aos poucos.',
+                style: const TextStyle(fontSize: 12, color: Colors.deepOrange)),
+          ),
+        if (r['inss_pro_labore'] != null) ...[
+          const Divider(),
+          linha('INSS do seu pró-labore (guia separada)', _brl.format(n('inss_pro_labore'))),
+          Text(
+            '11% de ${_brl.format(n('pro_labore'))}'
+            '${vencInss != null ? ' · vence ${dia.format(vencInss)} (dia 20 ou o dia útil antes)' : ''}'
+            ' · é a sua aposentadoria, não da empresa',
+            style: cinza,
+          ),
+        ],
+        const SizedBox(height: 4),
+        const Text('Estimativa pelas vendas entregues, do jeito que o contador calcula. O valor que vale é o da guia dele.',
+            style: cinza),
+      ],
     ]);
   }
 
