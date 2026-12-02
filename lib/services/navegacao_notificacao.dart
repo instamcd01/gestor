@@ -41,6 +41,7 @@ Widget? _telaRelacionada(String tipo) {
       return const FilaPedidosScreen();
     case TipoNotificacao.despesaVencendo:
     case TipoNotificacao.despesaVencida:
+    case TipoNotificacao.guiaImposto:
       return const DespesasScreen();
     case TipoNotificacao.avaliacaoRecebida:
     case TipoNotificacao.disputaRecebida:

@@ -38,6 +38,7 @@ class TipoNotificacao {
   static const guiaRascunho = 'guia_rascunho';
   static const whatsappAtendimento = 'whatsapp_atendimento';
   static const dataEspecial = 'data_especial'; // cron datas-especiais-avisar, 08:00
+  static const guiaImposto = 'guia_imposto'; // fiscal_registrar_guia (guia do contador lida do e-mail pelo inari-fiscal)
 }
 
 /// Chaves de preferência de alerta (som/vibração) por categoria — não ligam/

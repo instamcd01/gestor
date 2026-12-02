@@ -307,9 +307,14 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
             child: Text('Faltam ${_brl.format(falta)} nos últimos 12 meses pra passar de faixa: a alíquota sobe aos poucos.',
                 style: const TextStyle(fontSize: 12, color: Colors.deepOrange)),
           ),
-        if (r['inss_pro_labore'] != null) ...[
+        if (r['inss_pro_labore'] != null || r['inss_guia'] != null) ...[
           const Divider(),
-          linha('INSS do seu pró-labore (guia separada)', _brl.format(n('inss_pro_labore'))),
+          if (r['inss_guia'] is Map)
+            linha('INSS do seu pró-labore (guia do contador${(r['inss_guia'] as Map)['pago'] == true ? ', paga' : ', a pagar'})',
+                _brl.format(((r['inss_guia'] as Map)['valor'] as num?) ?? 0),
+                cor: (r['inss_guia'] as Map)['pago'] == true ? Colors.green : Colors.deepOrange)
+          else
+            linha('INSS do seu pró-labore (guia separada)', _brl.format(n('inss_pro_labore'))),
           Text(
             '11% de ${_brl.format(n('pro_labore'))}'
             '${vencInss != null ? ' · vence ${dia.format(vencInss)} (dia 20 ou o dia útil antes)' : ''}'
@@ -318,7 +323,8 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
           ),
         ],
         const SizedBox(height: 4),
-        const Text('Estimativa pelas vendas entregues, do jeito que o contador calcula. O valor que vale é o da guia dele.',
+        const Text('Estimativa pelas vendas entregues, do jeito que o contador calcula. O valor que vale é o da guia dele: '
+            'quando ele manda por e-mail, ela entra sozinha aqui e em Despesas.',
             style: cinza),
       ],
     ]);

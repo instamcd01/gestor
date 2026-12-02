@@ -28,6 +28,8 @@ import '../widgets/estado_erro_lista.dart';
       return (Icons.event_outlined, Colors.orange);
     case TipoNotificacao.despesaVencida:
       return (Icons.event_busy_outlined, Colors.red);
+    case TipoNotificacao.guiaImposto:
+      return (Icons.account_balance_outlined, Colors.indigo);
     case TipoNotificacao.avaliacaoRecebida:
       return (Icons.star_outline, Colors.blue);
     case TipoNotificacao.disputaRecebida:
