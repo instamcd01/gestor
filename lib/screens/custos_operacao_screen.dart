@@ -39,6 +39,9 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
   double _custoComissao = 0;
   double _custoImposto = 0;
   double _totalDespesasFixas = 0;
+  double _despesasRecorrentes = 0;
+  double _despesasUnicas = 0;
+  String _mesesDespesas = '';
   double _lucroLiquidoReal = 0;
 
   List<Map<String, dynamic>> _despesasInfra = [];
@@ -96,6 +99,9 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
         _custoComissao = (linha['custo_comissao_marketplace'] as num).toDouble();
         _custoImposto = ((linha['custo_imposto'] as num?) ?? 0).toDouble();
         _totalDespesasFixas = (linha['total_despesas_fixas'] as num).toDouble();
+        _despesasRecorrentes = ((linha['total_despesas_recorrentes'] as num?) ?? _totalDespesasFixas).toDouble();
+        _despesasUnicas = ((linha['total_despesas_unicas'] as num?) ?? 0).toDouble();
+        _mesesDespesas = _rotuloMeses(linha['despesas_inicio'] as String?, linha['despesas_fim'] as String?);
         _lucroLiquidoReal = (linha['lucro_liquido_real'] as num).toDouble();
         _despesasInfra = List<Map<String, dynamic>>.from(infra as List);
         _bancoBytes = (bancoLinha['bytes'] as num).toInt();
@@ -138,6 +144,21 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
       _filtroRotulo = rotulo;
     });
     _carregar();
+  }
+
+  /// "dez/2026" ou "nov/2026 a dez/2026" — as despesas contam pelos meses
+  /// inteiros que o período toca (obter_resumo_custos_operacao).
+  String _rotuloMeses(String? inicio, String? fim) {
+    if (inicio == null || fim == null) return '';
+    // Sem DateFormat('MMM', 'pt_BR'): o app não inicializa o locale.
+    const meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+    String f(String iso) {
+      final d = DateTime.parse(iso);
+      return '${meses[d.month - 1]}/${d.year}';
+    }
+    final a = f(inicio);
+    final b = f(fim);
+    return a == b ? a : '$a a $b';
   }
 
   double get _totalCustosVariaveis => _custoEmbalagem + _custoMaquininha + _custoEntrega + _custoComissao + _custoImposto;
@@ -196,11 +217,18 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
                             corIcone: Colors.orange,
                           ),
                           MetricCard(
-                            icone: Icons.dns_outlined,
-                            titulo: 'Despesas fixas',
-                            valor: _moeda.format(_totalDespesasFixas),
-                            subtitulo: 'Vencimento no período',
+                            icone: Icons.autorenew,
+                            titulo: 'Despesas que se repetem',
+                            valor: _moeda.format(_despesasRecorrentes),
+                            subtitulo: 'Todo mês · $_mesesDespesas',
                             corIcone: Colors.orange,
+                          ),
+                          MetricCard(
+                            icone: Icons.looks_one_outlined,
+                            titulo: 'Despesas pagas uma vez',
+                            valor: _moeda.format(_despesasUnicas),
+                            subtitulo: 'Só neste período · $_mesesDespesas',
+                            corIcone: Colors.deepOrange,
                           ),
                         ],
                       ),
@@ -259,7 +287,7 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Faturamento − custo do produto − custos variáveis por venda − despesas fixas do período',
+              'Vendas do período − custo do produto − custos variáveis − despesas do mês inteiro ($_mesesDespesas: ${_moeda.format(_totalDespesasFixas)})',
               style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
             ),
           ],

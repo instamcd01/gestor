@@ -338,7 +338,7 @@ class _InicioPcState extends State<InicioPc> {
         _cartaoNumero(
           'Lucro líquido real',
           lucro == null ? '—' : _moeda.format(lucro),
-          lucro == null ? 'Carregando...' : 'no mês, já com custos',
+          lucro == null ? 'Carregando...' : 'no mês, já com custos e despesas do mês inteiro',
           corValor: lucro == null ? null : (lucro >= 0 ? _tom(Colors.green) : _tom(Colors.red)),
           onTap: widget.abrirLucro,
         ),
