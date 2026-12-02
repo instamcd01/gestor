@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../services/faturamento_regime_export.dart';
+
 /// Finanças › Nota Fiscal: liga/desliga a NFC-e, ambiente (teste/produção),
 /// dados do emitente, e-mail do contador (envio automático dos XMLs todo dia 1),
 /// resumo do mês pro DAS e as últimas notas.
@@ -249,7 +251,31 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
         child: Text('No PGDAS, a receita com ST e a monofásica são separadas e pagam menos imposto. O contador confere.',
             style: TextStyle(fontSize: 12, color: Colors.grey)),
       ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _gerandoPlanilha ? null : _planilhaRegime,
+        icon: _gerandoPlanilha
+            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.table_chart_outlined, size: 18),
+        label: Text('Planilha pro contador: ${DateFormat('MM/yyyy').format(_mesResumo)} pelas vendas (ST × normal)'),
+      ),
+      const Text('Calcula pelas vendas entregues, mesmo em mês sem nota. Vai com resumo, canais e item por item.',
+          style: TextStyle(fontSize: 12, color: Colors.grey)),
     ]);
+  }
+
+  bool _gerandoPlanilha = false;
+
+  Future<void> _planilhaRegime() async {
+    setState(() => _gerandoPlanilha = true);
+    try {
+      final d = await FaturamentoRegimeExport.exportar(_cfg!['empresa_id'], _mesResumo);
+      _aviso('${d['pedidos']} pedidos · total ${_brl.format(d['total'] ?? 0)} · ST ${_brl.format(d['st'] ?? 0)} · sem ST ${_brl.format(d['normal'] ?? 0)}');
+    } catch (e) {
+      _aviso('Não gerou a planilha: $e');
+    } finally {
+      if (mounted) setState(() => _gerandoPlanilha = false);
+    }
   }
 
   Widget _cardContador() {
