@@ -44,7 +44,7 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
   String _mesesDespesas = '';
   double _lucroLiquidoReal = 0;
 
-  List<Map<String, dynamic>> _despesasInfra = [];
+  List<Map<String, dynamic>> _despesasDetalhe = [];
 
   int? _bancoBytes;
 
@@ -76,15 +76,16 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
       });
       final linha = (resumo as List).first as Map<String, dynamic>;
 
-      // Custos ativos no mês: assinaturas recorrentes + pagamentos anuais
-      // diluídos (VPS, domínio) pelo valor mensal — `listar_custos_mensais`.
-      final custosMes = await supabase.rpc('listar_custos_mensais', params: {'p_empresa_id': empresaId});
-      final infra = (custosMes as List)
+      // Item a item do que entra em "despesas" (mesmo filtro e meses do resumo).
+      final detalhe = await supabase.rpc('listar_despesas_custos_operacao', params: {
+        'p_empresa_id': empresaId,
+        'p_data_inicio': _periodo.start.toIso8601String().split('T').first,
+        'p_data_fim': _periodo.end.toIso8601String().split('T').first,
+      });
+      final despesasDetalhe = (detalhe as List)
           .cast<Map<String, dynamic>>()
-          .where((d) => d['categoria'] == 'Infraestrutura/Tecnologia')
-          .map((d) => {...d, 'valor': d['valor_mensal']})
-          .toList()
-        ..sort((x, y) => (y['valor'] as num).compareTo(x['valor'] as num));
+          .where((d) => (d['valor'] as num) > 0)
+          .toList();
 
       final banco = await supabase.rpc('obter_tamanho_banco');
       final bancoLinha = (banco as List).first as Map<String, dynamic>;
@@ -103,7 +104,7 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
         _despesasUnicas = ((linha['total_despesas_unicas'] as num?) ?? 0).toDouble();
         _mesesDespesas = _rotuloMeses(linha['despesas_inicio'] as String?, linha['despesas_fim'] as String?);
         _lucroLiquidoReal = (linha['lucro_liquido_real'] as num).toDouble();
-        _despesasInfra = List<Map<String, dynamic>>.from(infra as List);
+        _despesasDetalhe = despesasDetalhe;
         _bancoBytes = (bancoLinha['bytes'] as num).toInt();
         _carregando = false;
       });
@@ -235,7 +236,7 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
                       const SizedBox(height: 24),
                       _cardBreakdownVariaveis(),
                       const SizedBox(height: 16),
-                      _cardInfraestrutura(),
+                      _cardDespesasDetalhadas(),
                       const SizedBox(height: 16),
                       _cardUsoBanco(),
                     ],
@@ -355,8 +356,13 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
     );
   }
 
-  Widget _cardInfraestrutura() {
-    final total = _despesasInfra.fold<double>(0, (soma, d) => soma + (d['valor'] as num).toDouble());
+  /// De onde vem cada real de despesa: duas seções (se repetem × pagas uma
+  /// vez), cada uma agrupada por categoria com subtotal e item a item.
+  Widget _cardDespesasDetalhadas() {
+    final cinza = Theme.of(context).colorScheme.onSurfaceVariant;
+    final recorrentes = _despesasDetalhe.where((d) => d['se_repete'] == true).toList();
+    final unicas = _despesasDetalhe.where((d) => d['se_repete'] != true).toList();
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -366,7 +372,9 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Infraestrutura e tecnologia', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                Expanded(
+                  child: Text('De onde vêm as despesas', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                ),
                 TextButton(
                   onPressed: () => Navigator.push(
                     context,
@@ -377,41 +385,93 @@ class _CustosOperacaoScreenState extends State<CustosOperacaoScreen> {
               ],
             ),
             Text(
-              'Site, app, n8n, banco de dados e demais assinaturas — ${_moeda.format(total)}/mês',
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
+              'Mês inteiro ($_mesesDespesas). Compras de mercadoria e o DAS não entram aqui: já saem do lucro de cada venda.',
+              style: TextStyle(color: cinza, fontSize: 12),
             ),
             const SizedBox(height: 12),
-            if (_despesasInfra.isEmpty)
-              Text('Nenhuma despesa cadastrada nessa categoria ainda.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))
-            else
-              ..._despesasInfra.map((d) {
-                final valor = (d['valor'] as num).toDouble();
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          d['descricao']?.toString() ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        valor > 0 ? _moeda.format(valor) : 'Grátis hoje',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: valor > 0 ? null : Colors.green,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
+            if (_despesasDetalhe.isEmpty)
+              Text('Nenhuma despesa no período.', style: TextStyle(color: cinza))
+            else ...[
+              _secaoDespesas('Se repetem todo mês', Icons.autorenew, Colors.orange, recorrentes),
+              const SizedBox(height: 16),
+              _secaoDespesas('Pagas uma vez', Icons.looks_one_outlined, Colors.deepOrange, unicas),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _secaoDespesas(String titulo, IconData icone, Color cor, List<Map<String, dynamic>> itens) {
+    final cinza = Theme.of(context).colorScheme.onSurfaceVariant;
+    double soma(Iterable<Map<String, dynamic>> l) => l.fold(0.0, (t, d) => t + (d['valor'] as num).toDouble());
+    final total = soma(itens);
+
+    final porCategoria = <String, List<Map<String, dynamic>>>{};
+    for (final d in itens) {
+      porCategoria.putIfAbsent(d['categoria']?.toString() ?? 'Sem categoria', () => []).add(d);
+    }
+    final categorias = porCategoria.entries.toList()..sort((a, b) => soma(b.value).compareTo(soma(a.value)));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icone, size: 18, color: cor),
+            const SizedBox(width: 6),
+            Expanded(child: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700))),
+            Text(_moeda.format(total), style: TextStyle(fontWeight: FontWeight.w800, color: cor)),
+          ],
+        ),
+        const Divider(height: 12),
+        if (itens.isEmpty)
+          Text('Nenhuma.', style: TextStyle(color: cinza))
+        else
+          for (final cat in categorias) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 2),
+              child: Row(
+                children: [
+                  Expanded(child: Text(cat.key, style: TextStyle(color: cinza, fontWeight: FontWeight.w600, fontSize: 12))),
+                  Text(_moeda.format(soma(cat.value)), style: TextStyle(color: cinza, fontWeight: FontWeight.w600, fontSize: 12)),
+                ],
+              ),
+            ),
+            for (final d in (cat.value..sort((a, b) => (b['valor'] as num).compareTo(a['valor'] as num)))) _linhaDespesa(d),
+          ],
+      ],
+    );
+  }
+
+  Widget _linhaDespesa(Map<String, dynamic> d) {
+    final cinza = Theme.of(context).colorScheme.onSurfaceVariant;
+    final valor = (d['valor'] as num).toDouble();
+    final diluido = d['diluido'] == true;
+    final paga = d['status'] == 'pago';
+    final venc = DateTime.tryParse(d['data_vencimento']?.toString() ?? '');
+    final vencTxt = venc == null ? '' : '${venc.day.toString().padLeft(2, '0')}/${venc.month.toString().padLeft(2, '0')}';
+    final detalhe = diluido
+        ? 'parte do mês de ${_moeda.format((d['valor_total'] as num).toDouble())} (dividido em meses)'
+        : (paga ? 'pago' : 'vence $vencTxt');
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 8, top: 3, bottom: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(d['descricao']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
+                Text(detalhe, style: TextStyle(fontSize: 11, color: paga && !diluido ? Colors.green : cinza)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(_moeda.format(valor), style: const TextStyle(fontWeight: FontWeight.w600)),
+        ],
       ),
     );
   }
