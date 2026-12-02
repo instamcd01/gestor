@@ -39,7 +39,8 @@ class NotificacaoProvider with ChangeNotifier {
   bool habilitado(String chave) => _preferencias[chave] ?? true;
 
   /// Som/vibração são por categoria e, ao contrário de [habilitado], vêm
-  /// desligados por padrão pra toda categoria — exceto "novo pedido" e
+  /// desligados por padrão pra toda categoria — exceto "novo pedido",
+  /// "loja da 99 desconectada" (loja fora do ar, precisa de ação na hora) e
   /// "erro no site" (esta migrada do alerta de WhatsApp, que sempre tocava
   /// som; sem esse default, viraria uma notificação silenciosa por engano).
   /// Sem esse default diferente, todo evento (estoque, despesa, avaliação...)
@@ -47,7 +48,9 @@ class NotificacaoProvider with ChangeNotifier {
   bool alertaHabilitado(String categoria, String tipoAlerta) {
     final chave = PreferenciaAlerta.chave(categoria, tipoAlerta);
     return _preferencias[chave] ??
-        (categoria == TipoNotificacao.novoPedido || categoria == TipoNotificacao.erroSistema);
+        (categoria == TipoNotificacao.novoPedido ||
+            categoria == TipoNotificacao.erroSistema ||
+            categoria == TipoNotificacao.lojaDesconectada);
   }
 
   int naoLidasPorEntidade(String entidadeTipo) =>

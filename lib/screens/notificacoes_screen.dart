@@ -38,6 +38,10 @@ import '../widgets/estado_erro_lista.dart';
       return (Icons.timer_outlined, Colors.red);
     case TipoNotificacao.syncFalhou:
       return (Icons.sync_problem_outlined, Colors.red);
+    case TipoNotificacao.lojaDesconectada:
+      return (Icons.cloud_off_outlined, Colors.red);
+    case TipoNotificacao.lojaReconectada:
+      return (Icons.cloud_done_outlined, Colors.green);
     case TipoNotificacao.custoAlterado:
       return (Icons.price_change_outlined, Colors.orange);
     case TipoNotificacao.carrinhoAbandonado:

@@ -12,7 +12,8 @@
 /// `registrarErroSistema` no site (gestor-loja/src/lib/erros.ts) — insere
 /// direto na tabela via service role, sem RPC própria; e o trigger
 /// `alertar_falha_conta_whatsapp` (recibo "failed" da Meta por problema da
-/// conta: pagamento pendente, bloqueio, limite, modelo pausado).
+/// conta: pagamento pendente, bloqueio, limite, modelo pausado); e o cron
+/// `food99-verificar-conexao` (`lojaDesconectada`/`lojaReconectada`).
 /// São as únicas fontes que gravam nessa tabela.
 class TipoNotificacao {
   static const estoqueBaixo = 'estoque_baixo';
@@ -38,7 +39,10 @@ class TipoNotificacao {
   static const guiaRascunho = 'guia_rascunho';
   static const whatsappAtendimento = 'whatsapp_atendimento';
   static const dataEspecial = 'data_especial'; // cron datas-especiais-avisar, 08:00
-  static const guiaImposto = 'guia_imposto'; // fiscal_registrar_guia (guia do contador lida do e-mail pelo inari-fiscal)
+  static const guiaImposto = 'guia_imposto';
+  // cron food99-verificar-conexao (food99_verificar_conexao): app de lojista da 99 offline no horário da loja
+  static const lojaDesconectada = 'marketplace_loja_desconectada';
+  static const lojaReconectada = 'marketplace_loja_reconectada'; // fiscal_registrar_guia (guia do contador lida do e-mail pelo inari-fiscal)
 }
 
 /// Chaves de preferência de alerta (som/vibração) por categoria — não ligam/
@@ -116,6 +120,11 @@ const categoriasNotificacaoDisponiveis = [
     titulo: 'Disputa recebida',
     descricao:
         'Quando o marketplace abre uma contestação sobre um pedido, e de novo se faltar pouco pro prazo de resposta vencer.',
+  ),
+  CategoriaNotificacao(
+    chave: TipoNotificacao.lojaDesconectada,
+    titulo: 'Loja da 99 desconectada',
+    descricao: 'Quando o app 99Food Loja fica offline no aparelho da loja por mais de 3 minutos no horário de funcionamento (a 99 tira a loja do ar). Repete a cada hora e avisa quando volta.',
   ),
   CategoriaNotificacao(
     chave: TipoNotificacao.syncFalhou,
