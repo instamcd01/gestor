@@ -9,6 +9,7 @@ import '../providers/modulo_provider.dart';
 import '../repositories/marketplace_config_repository.dart';
 import '../repositories/marketplace_repository.dart';
 import '../widgets/aviso_banner.dart';
+import 'integracao_99food_screen.dart';
 import 'integracao_ifood_screen.dart';
 import 'plataforma_detalhe_screen.dart';
 
@@ -59,9 +60,11 @@ class _IntegrarPlataformasScreenState extends State<IntegrarPlataformasScreen> {
   }
 
   void _abrirPlataforma(Marketplace marketplace) {
-    final destino = marketplace.nome.toLowerCase() == 'ifood'
-        ? IntegracaoIfoodScreen(marketplace: marketplace)
-        : PlataformaDetalheScreen(marketplace: marketplace);
+    final destino = switch (marketplace.nome.toLowerCase()) {
+      'ifood' => IntegracaoIfoodScreen(marketplace: marketplace) as Widget,
+      '99food' => Integracao99FoodScreen(marketplace: marketplace),
+      _ => PlataformaDetalheScreen(marketplace: marketplace),
+    };
     Navigator.push(context, MaterialPageRoute(builder: (_) => destino)).then((_) => _carregar());
   }
 

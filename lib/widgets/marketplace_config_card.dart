@@ -90,6 +90,18 @@ class _MarketplaceConfigCardState extends State<MarketplaceConfigCard> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: Column(
                 children: [
+                  // 99Food: códigos vêm do botão "Conectar 99Food" (o segredo é do app INARI, não da loja).
+                  if (widget.marketplace.nome == '99Food')
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _idLojaController.text.isEmpty
+                            ? 'Loja da 99 ainda não conectada.'
+                            : 'Loja da 99 conectada (código ${_idLojaController.text}).',
+                        style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                    )
+                  else ...[
                   TextField(
                     controller: _idLojaController,
                     decoration: const InputDecoration(labelText: 'ID da loja na plataforma'),
@@ -111,6 +123,7 @@ class _MarketplaceConfigCardState extends State<MarketplaceConfigCard> {
                       ),
                     ),
                   ),
+                  ],
                   const SizedBox(height: 12),
                   Align(
                     alignment: Alignment.centerLeft,
