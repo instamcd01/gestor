@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 
 import '../config/supabase_config.dart';
 import '../utils/busca_utils.dart';
@@ -476,8 +477,12 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _processando = false);
+      // Resposta fora de 2xx (nota ainda não sincronizada, loja sem
+      // certificado...) vem como FunctionException: mostra só a mensagem.
+      final detalhes = e is FunctionException ? e.details : null;
+      final msg = detalhes is Map && detalhes['mensagem'] != null ? detalhes['mensagem'] : e;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao buscar NF-e pela chave: $e')),
+        SnackBar(content: Text('Erro ao buscar NF-e pela chave: $msg')),
       );
     }
   }

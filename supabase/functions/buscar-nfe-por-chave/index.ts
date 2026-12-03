@@ -17,7 +17,8 @@
 // com `openssl s_client` — por isso o mTLS de verdade agora mora num
 // serviço Node separado, e essa função virou só um proxy fino.
 //
-// Certificado/chave continuam só no Supabase Vault, mas agora só o
+// Certificado/chave (um por loja, ver fiscal_config.certificado_segredo)
+// continuam só no Supabase Vault, mas agora só o
 // `nfe-sefaz-service` os lê — essa função só lê o token compartilhado
 // (`nfe_sefaz_service_token`) usado pra autenticar a chamada entre os dois.
 
@@ -72,6 +73,16 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ ok: false, erro: "chave_invalida", mensagem: "Chave de acesso precisa ter 44 dígitos." }, 400);
     }
 
+    // Multi-loja (INARI): a nota é buscada com o CNPJ/certificado da loja de
+    // quem está logado — e só volta nota recebida por essa loja.
+    const usuario = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+      global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
+    });
+    const { data: empresaId } = await usuario.rpc("get_empresa_id");
+    if (!empresaId) {
+      return jsonResponse({ ok: false, erro: "nao_autorizado", mensagem: "Faça login de novo." }, 401);
+    }
+
     const serviceToken = await obterSegredo("nfe_sefaz_service_token");
 
     const resposta = await fetch(NFE_SERVICE_URL, {
@@ -80,7 +91,7 @@ Deno.serve(async (req: Request) => {
         "Content-Type": "application/json",
         "X-Service-Token": serviceToken,
       },
-      body: JSON.stringify({ chave: chaveLimpa }),
+      body: JSON.stringify({ chave: chaveLimpa, empresa_id: empresaId }),
     });
 
     const dados = await resposta.json();
