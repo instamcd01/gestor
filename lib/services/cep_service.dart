@@ -9,11 +9,15 @@ class EnderecoPorCep {
   final String cidade;
   final String estado;
 
+  /// Código IBGE do município (7 dígitos) — usado na nota fiscal.
+  final String ibge;
+
   EnderecoPorCep({
     required this.rua,
     required this.bairro,
     required this.cidade,
     required this.estado,
+    this.ibge = '',
   });
 }
 
@@ -40,6 +44,7 @@ class CepService {
         bairro: json['bairro']?.toString() ?? '',
         cidade: json['localidade']?.toString() ?? '',
         estado: json['uf']?.toString() ?? '',
+        ibge: json['ibge']?.toString() ?? '',
       );
     } catch (e) {
       debugPrint('Erro ao buscar CEP: $e');

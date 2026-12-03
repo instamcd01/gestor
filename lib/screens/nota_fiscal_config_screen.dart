@@ -1,13 +1,18 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../services/cep_service.dart';
 import '../services/faturamento_regime_export.dart';
 
 /// Finanças › Nota Fiscal: liga/desliga a NFC-e, ambiente (teste/produção),
 /// dados do emitente, e-mail do contador (envio automático dos XMLs todo dia 1),
 /// resumo do mês pro DAS e as últimas notas.
-/// CSC e certificado ficam no cofre do banco — aqui só mostra se estão configurados.
+/// Certificado A1 (.pfx) e CSC entram por botões próprios e vão pro cofre do banco
+/// (o arquivo e a senha não ficam gravados); CNPJ vem do próprio certificado.
 class NotaFiscalConfigScreen extends StatefulWidget {
   const NotaFiscalConfigScreen({super.key});
 
@@ -30,7 +35,8 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
   DateTime _mesImposto = DateTime(DateTime.now().year, DateTime.now().month);
 
   final _ctrl = <String, TextEditingController>{
-    for (final k in ['razao_social', 'nome_fantasia', 'ie', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'telefone', 'contador_email'])
+    for (final k in ['razao_social', 'nome_fantasia', 'ie', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'telefone', 'contador_email',
+        'uf', 'municipio', 'cod_municipio'])
       k: TextEditingController(),
   };
 
@@ -139,6 +145,135 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 
+  Future<void> _comecarConfiguracao() async {
+    try {
+      final empresa = await _db.rpc('get_empresa_id');
+      await _db.from('fiscal_config').insert({'empresa_id': empresa});
+      await _carregar();
+    } catch (e) {
+      _aviso('Não deu: $e');
+    }
+  }
+
+  /// Envia o certificado A1 (.pfx + senha) pra função fiscal-certificado, que
+  /// guarda no cofre e testa na Sefaz.
+  Future<void> _enviarCertificado() async {
+    final arq = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pfx', 'p12'], withData: true);
+    final bytes = arq?.files.single.bytes;
+    if (bytes == null || !mounted) return;
+    final senhaCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Senha do certificado'),
+        content: TextField(
+          controller: senhaCtrl,
+          obscureText: true,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Senha que veio com o certificado'),
+          onSubmitted: (_) => Navigator.pop(ctx, true),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Voltar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enviar')),
+        ],
+      ),
+    );
+    final senha = senhaCtrl.text;
+    senhaCtrl.dispose();
+    if (ok != true) return;
+    _aviso('Enviando o certificado…');
+    try {
+      final r = await _db.functions.invoke('fiscal-certificado', body: {'pfx_base64': base64Encode(bytes), 'senha': senha});
+      final d = Map<String, dynamic>.from(r.data as Map);
+      if (d['ok'] != true) {
+        _aviso(d['mensagem']?.toString() ?? 'Não deu certo.');
+        return;
+      }
+      final sefaz = d['sefaz'] is Map ? d['sefaz']['xMotivo'] : null;
+      _aviso('Certificado salvo (CNPJ ${d['cnpj']}). Sefaz: ${sefaz ?? '-'}');
+      await _carregar();
+    } catch (e) {
+      final det = e is FunctionException ? e.details : null;
+      _aviso(det is Map && det['mensagem'] != null ? det['mensagem'].toString() : 'Não deu: $e');
+    }
+  }
+
+  Future<void> _cadastrarCsc() async {
+    final amb = (_cfg!['ambiente'] as num?)?.toInt() ?? 2;
+    final idCtrl = TextEditingController(text: (amb == 1 ? _cfg!['csc_id_producao'] : _cfg!['csc_id_homolog'])?.toString() ?? '');
+    final cscCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('CSC da Sefaz (${amb == 1 ? 'produção' : 'teste'})'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Gerado no site da Sefaz do seu estado (área do contribuinte, NFC-e › CSC). O contador costuma ajudar.'),
+          TextField(controller: idCtrl, decoration: const InputDecoration(labelText: 'ID do CSC (ex.: 1)')),
+          TextField(controller: cscCtrl, decoration: const InputDecoration(labelText: 'Código CSC')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Voltar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Salvar')),
+        ],
+      ),
+    );
+    final id = idCtrl.text.trim();
+    final csc = cscCtrl.text.trim();
+    idCtrl.dispose();
+    cscCtrl.dispose();
+    if (ok != true) return;
+    try {
+      await _db.rpc('fiscal_salvar_csc', params: {'p_ambiente': amb, 'p_id': id, 'p_csc': csc});
+      await _carregar();
+      _aviso('CSC salvo');
+    } catch (e) {
+      _aviso('Não salvou: ${e is PostgrestException ? e.message : e}');
+    }
+  }
+
+  Future<void> _buscarCep() async {
+    final end = await CepService.buscarPorCep(_ctrl['cep']!.text);
+    if (end == null) {
+      _aviso('CEP não encontrado');
+      return;
+    }
+    setState(() {
+      if (_ctrl['logradouro']!.text.trim().isEmpty) _ctrl['logradouro']!.text = end.rua;
+      if (_ctrl['bairro']!.text.trim().isEmpty) _ctrl['bairro']!.text = end.bairro;
+      _ctrl['municipio']!.text = end.cidade;
+      _ctrl['uf']!.text = end.estado;
+      _ctrl['cod_municipio']!.text = end.ibge;
+    });
+  }
+
+  Widget _cardCertificado() {
+    final c = _cfg!;
+    final validade = DateTime.tryParse(c['certificado_validade']?.toString() ?? '')?.toLocal();
+    final temCert = c['certificado_segredo'] != null;
+    final dias = validade?.difference(DateTime.now()).inDays;
+    final cor = dias == null ? Colors.grey : (dias < 0 ? Colors.red : (dias <= 30 ? Colors.orange : Colors.green));
+    return _secao('Certificado digital (A1)', icone: Icons.verified_user_outlined, [
+      if (!temCert)
+        const Text('Sem certificado: sem ele a nota não sai e as notas dos fornecedores não chegam sozinhas.')
+      else ...[
+        Text('${c['certificado_titular'] ?? 'Certificado da loja'} · CNPJ ${c['cnpj'] ?? '-'}'),
+        if (validade != null)
+          Text(
+            dias! < 0
+                ? 'VENCIDO em ${DateFormat('dd/MM/yyyy').format(validade)} — renove e envie o novo'
+                : 'Vale até ${DateFormat('dd/MM/yyyy').format(validade)} ($dias dias)${dias <= 30 ? ' — renove logo' : ''}',
+            style: TextStyle(color: cor, fontWeight: dias <= 30 ? FontWeight.bold : null),
+          ),
+      ],
+      const SizedBox(height: 8),
+      FilledButton.tonal(
+        onPressed: _enviarCertificado,
+        child: Text(temCert ? 'Trocar certificado (.pfx)' : 'Enviar certificado (.pfx)'),
+      ),
+    ]);
+  }
+
   Future<void> _enviarContador() async {
     try {
       final r = await _db.rpc('fiscal_contador_solicitar');
@@ -160,12 +295,19 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
           : _erro != null
               ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('Erro: $_erro')))
               : _cfg == null
-                  ? const Center(child: Text('Esta loja ainda não tem configuração fiscal. Fale com o suporte da INARI.'))
+                  ? Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const Text('Esta loja ainda não tem configuração fiscal.'),
+                        const SizedBox(height: 12),
+                        FilledButton(onPressed: _comecarConfiguracao, child: const Text('Começar configuração fiscal')),
+                      ]),
+                    )
                   : Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 900),
                         child: ListView(padding: const EdgeInsets.all(12), children: [
                           _cardImposto(),
+                          _cardCertificado(),
                           _cardEmissao(),
                           _cardResumo(),
                           _cardContador(),
@@ -201,6 +343,7 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
         contentPadding: EdgeInsets.zero,
         title: const Text('Emissão de NFC-e ligada'),
         subtitle: Text(cscOk ? 'CSC configurado' : 'Falta o CSC da Sefaz — sem ele a nota não sai'),
+        secondary: TextButton(onPressed: _cadastrarCsc, child: Text(cscOk ? 'Trocar CSC' : 'Cadastrar CSC')),
         value: c['ativo'] == true,
         onChanged: (v) async {
           if (v && !await _confirmar('Ligar a emissão?', 'A partir de agora o botão "Emitir nota" aparece nas vendas.')) return;
@@ -428,16 +571,32 @@ class _NotaFiscalConfigScreenState extends State<NotaFiscalConfigScreen> {
           child: Padding(padding: const EdgeInsets.all(4), child: TextField(controller: _ctrl[k], decoration: InputDecoration(labelText: l))),
         );
     return _secao('Dados da empresa na nota', icone: Icons.business_outlined, [
-      Text('CNPJ ${_cfg!['cnpj'] ?? '-'} · Simples Nacional', style: const TextStyle(color: Colors.grey)),
+      Text('CNPJ ${_cfg!['cnpj'] ?? '— vem do certificado digital'}', style: const TextStyle(color: Colors.grey)),
+      DropdownButtonFormField<int>(
+        initialValue: ((_cfg!['crt'] as num?)?.toInt() ?? 1) == 4 ? 4 : 1,
+        decoration: const InputDecoration(labelText: 'Regime'),
+        items: const [
+          DropdownMenuItem(value: 1, child: Text('Simples Nacional (ME/EPP)')),
+          DropdownMenuItem(value: 4, child: Text('MEI')),
+        ],
+        onChanged: (v) => v == null ? null : _salvar({'crt': v}),
+      ),
       Row(children: [campo('razao_social', 'Razão social', flex: 2), campo('nome_fantasia', 'Nome fantasia')]),
       Row(children: [campo('ie', 'Inscrição estadual'), campo('telefone', 'Telefone')]),
       Row(children: [campo('logradouro', 'Rua', flex: 3), campo('numero', 'Nº'), campo('complemento', 'Compl.')]),
-      Row(children: [campo('bairro', 'Bairro', flex: 2), campo('cep', 'CEP')]),
+      Row(children: [
+        campo('bairro', 'Bairro', flex: 2),
+        campo('cep', 'CEP'),
+        IconButton(onPressed: _buscarCep, icon: const Icon(Icons.search), tooltip: 'Preencher cidade pelo CEP'),
+      ]),
+      Row(children: [campo('municipio', 'Cidade', flex: 2), campo('uf', 'UF'), campo('cod_municipio', 'Cód. IBGE')]),
       const SizedBox(height: 8),
       FilledButton.tonal(
         onPressed: () => _salvar({
-          for (final k in ['razao_social', 'nome_fantasia', 'ie', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'telefone'])
+          for (final k in ['razao_social', 'nome_fantasia', 'ie', 'logradouro', 'numero', 'complemento', 'bairro', 'cep', 'telefone',
+              'municipio', 'cod_municipio'])
             k: _ctrl[k]!.text.trim().isEmpty ? null : _ctrl[k]!.text.trim(),
+          'uf': _ctrl['uf']!.text.trim().isEmpty ? null : _ctrl['uf']!.text.trim().toUpperCase(),
         }),
         child: const Text('Salvar dados'),
       ),
