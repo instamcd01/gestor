@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../config/supabase_config.dart';
 
@@ -469,6 +471,97 @@ class _RobosIfoodScreenState extends State<RobosIfoodScreen> {
     );
   }
 
+  bool _gerandoCodigo = false;
+
+  /// Favorito que roda no Separador (separador.ifood.com.br) logado: pega o acesso do
+  /// login (localStorage oidc.user:*), abre a página /ifood/conectar da INARI e entrega
+  /// o acesso + o código de uso único por postMessage. A função ifood-chat confere que
+  /// esse login enxerga o chat desta loja antes de salvar.
+  String _favorito(String codigo, String pagina) {
+    final origem = Uri.parse(pagina).origin;
+    return "javascript:(()=>{const C='$codigo',P='$pagina',O='$origem';let rt=null;"
+        "for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('oidc.user:')===0){"
+        "try{const v=JSON.parse(localStorage.getItem(k));if(v&&v.refresh_token)rt=v.refresh_token;}catch(e){}}}"
+        "if(!rt){alert('Abra o Separador do iFood (separador.ifood.com.br) já logado na sua loja e clique no favorito de novo.');return;}"
+        "const t=location.hostname.indexOf('portal')>=0?'ifood-portal':'ifood-separador';const w=window.open(P,'_blank');"
+        "if(!w){alert('O navegador bloqueou a janela. Libere pop-ups pra este site e clique de novo.');return;}"
+        "window.addEventListener('message',e=>{if(e.origin!==O||!e.data)return;"
+        "if(e.data.tipo==='ifood-conectar-pronto')w.postMessage({tipo:t,codigo:C,refresh_token:rt},O);"
+        "if(e.data.tipo==='ifood-conectado')alert('Pronto! iFood conectado à INARI.');});})()";
+  }
+
+  Future<void> _conectarIfood() async {
+    setState(() => _gerandoCodigo = true);
+    Map? r;
+    try {
+      r = await supabase.rpc('ifood_gerar_codigo_conexao') as Map?;
+    } catch (e) {
+      if (mounted) {
+        final msg = e.toString().replaceAll(RegExp(r'^.*?message: |, code:.*$'), '');
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não deu pra gerar a conexão: $msg')));
+      }
+    } finally {
+      if (mounted) setState(() => _gerandoCodigo = false);
+    }
+    if (r == null || !mounted) return;
+    final favorito = _favorito(r['codigo'].toString(), r['pagina'].toString());
+    final expira = _dataHora(r['expira_em']);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Conectar o iFood'),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Faça no computador, no Chrome (uma vez só; depois a conexão renova sozinha):'),
+                const SizedBox(height: 12),
+                const Text('1. Toque em "Copiar favorito" aqui embaixo.'),
+                const Text('2. No Chrome, clique com o botão direito na barra de favoritos → "Adicionar página…". '
+                    'Nome: Conectar iFood. No campo URL, cole o que copiou e salve.'),
+                const Text('3. Abra separador.ifood.com.br e entre com o login da sua loja no iFood.'),
+                const Text('4. Com o Separador aberto, clique no favorito "Conectar iFood". '
+                    'Abre uma página da INARI e aparece "Pronto! iFood conectado".'),
+                const SizedBox(height: 12),
+                Text(
+                  'O favorito vale até ${expira == null ? 'daqui a 2 horas' : _data.format(expira)} e só funciona uma vez. '
+                  'Depois disso, gere outro aqui.',
+                  style: TextStyle(fontSize: 12, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => launchUrl(Uri.parse('https://separador.ifood.com.br'), mode: LaunchMode.externalApplication),
+            child: const Text('Abrir Separador'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.copy, size: 18),
+            label: const Text('Copiar favorito'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: favorito));
+              if (ctx.mounted) {
+                ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Favorito copiado. Agora cole no campo URL do favorito.')));
+              }
+            },
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _carregar();
+            },
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _cardSeparador() {
     final cs = Theme.of(context).colorScheme;
     final sep = _painel['separador'] as Map?;
@@ -514,6 +607,21 @@ class _RobosIfoodScreenState extends State<RobosIfoodScreen> {
               const SizedBox(height: 4),
               Text('Último erro: $erro', style: TextStyle(fontSize: 12, color: cs.error)),
             ],
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: conectado
+                  ? OutlinedButton.icon(
+                      onPressed: _gerandoCodigo ? null : _conectarIfood,
+                      icon: const Icon(Icons.link, size: 18),
+                      label: const Text('Conectar de novo'),
+                    )
+                  : FilledButton.icon(
+                      onPressed: _gerandoCodigo ? null : _conectarIfood,
+                      icon: const Icon(Icons.link, size: 18),
+                      label: const Text('Conectar iFood'),
+                    ),
+            ),
             const SizedBox(height: 8),
             Text(
               'Últimos 7 dias: $enviadas ${enviadas == 1 ? 'pedido recebeu' : 'pedidos receberam'} a mensagem, '
