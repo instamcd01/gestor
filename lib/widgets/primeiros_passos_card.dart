@@ -3,12 +3,15 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/modulo.dart';
 import '../providers/auth_provider.dart';
+import '../providers/modulo_provider.dart';
 import '../screens/comecar_produtos_screen.dart';
 import '../screens/catalogo_online_hub_screen.dart';
 import '../screens/configuracao_entrega_screen.dart';
 import '../screens/dados_loja_screen.dart';
 import '../screens/horario_funcionamento_screen.dart';
+import '../screens/modulos_screen.dart';
 import '../screens/usuarios_screen.dart';
 import '../screens/vendas_screen.dart';
 
@@ -102,17 +105,32 @@ class _PrimeirosPassosCardState extends State<PrimeirosPassosCard> {
     if (mounted) _carregar();
   }
 
+  /// Sem o aplicativo Loja Online o site não abre (o banco recusa, 04/12):
+  /// o passo "Ligar o site" leva pra instalar o aplicativo primeiro.
+  List<_Passo> get _passosDaLoja {
+    if (context.read<ModuloProvider>().ativo(Modulos.lojaOnline)) return _passos;
+    return [
+      for (final p in _passos)
+        p.chave == 'site'
+            ? _Passo('site', 'Ligar o site da loja', 'Primeiro instale o aplicativo Loja Online',
+                Icons.language_outlined, () => const ModulosScreen())
+            : p,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
+    context.watch<ModuloProvider>();
     final feitos = _feitos;
     if (_fechado || feitos == null) return const SizedBox.shrink();
-    final total = _passos.length;
-    final concluidos = _passos.where((p) => feitos[p.chave] == true).length;
+    final passos = _passosDaLoja;
+    final total = passos.length;
+    final concluidos = passos.where((p) => feitos[p.chave] == true).length;
     if (concluidos == total) return const SizedBox.shrink();
 
     final cores = Theme.of(context).colorScheme;
     if (widget.compacto) {
-      final proximo = _passos.firstWhere((p) => feitos[p.chave] != true);
+      final proximo = passos.firstWhere((p) => feitos[p.chave] != true);
       return Card(
         margin: EdgeInsets.zero,
         child: Padding(
@@ -197,7 +215,7 @@ class _PrimeirosPassosCardState extends State<PrimeirosPassosCard> {
 
   List<Widget> _lista(Map<String, bool> feitos, ColorScheme cores, {void Function(_Passo)? aoTocar}) {
     return [
-            for (final passo in _passos)
+            for (final passo in _passosDaLoja)
               ListTile(
                 dense: true,
                 contentPadding: const EdgeInsets.only(right: 8),
