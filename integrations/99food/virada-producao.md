@@ -25,7 +25,7 @@ loja de teste com `app_shop_id` = id da empresa Delivery Pet `3bce0e24-2868-49f3
 
 ## Virada (depois da call aprovada e da loja criada pelo comercial)
 1. **App de produção** no portal (Gerenciamento de aplicativo › Criar aplicativo):
-   nome `DeliveryPet_P_GR_BR`, tipo "Ambiente de produção", webhook `https://n8n.lukz.com.br/webhook/99food-eventos`
+   nome `DeliveryPet_P_GR_BR` (o real ficou "Delivery Pet"; renomeado pra INARI em 03/12), tipo "Ambiente de produção", webhook `https://n8n.lukz.com.br/webhook/99food-eventos`
    (é o mesmo robô; ele confere a assinatura com o segredo que está na configuração).
 2. **Autorização da loja**: Gerenciamento da loja › Autorização de solicitação de lote › escolher o app de
    produção › copiar o link. O Lucas abre o link logado como gerente da loja real e clica em Autorizar.
