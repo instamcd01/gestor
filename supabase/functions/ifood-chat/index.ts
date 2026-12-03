@@ -22,7 +22,12 @@ const KEYCLOAK = "https://partners-auth.ifood.com.br/realms/partners/protocol/op
 const CLIENT_ID = "app-separador";
 const BFF = "https://separador.ifood.com.br/bff/";
 const SENDBIRD_APP = "EF74AA6B-497E-4F58-ADF3-75E76BAE9D37";
-const ORIGENS = ["https://deliverypetexpress.com.br", "https://www.deliverypetexpress.com.br", "http://localhost:3000"];
+const ORIGENS = [
+  "https://deliverypetexpress.com.br", "https://www.deliverypetexpress.com.br",
+  // INARI (03/12): site e Gestor da plataforma
+  "https://inari.lukz.com.br", "https://app.inari.lukz.com.br",
+  "http://localhost:3000",
+];
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },

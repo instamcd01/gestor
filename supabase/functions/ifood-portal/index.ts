@@ -17,7 +17,12 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 const IFOOD_ID = "d4811153-e210-47b0-b910-ee0440914f60";
 const KEYCLOAK = "https://partners-auth.ifood.com.br/realms/partners/protocol/openid-connect/token";
 const CLIENT_ID = "partner-portal";
-const ORIGENS = ["https://deliverypetexpress.com.br", "https://www.deliverypetexpress.com.br", "http://localhost:3000"];
+const ORIGENS = [
+  "https://deliverypetexpress.com.br", "https://www.deliverypetexpress.com.br",
+  // INARI (03/12): site e Gestor da plataforma
+  "https://inari.lukz.com.br", "https://app.inari.lukz.com.br",
+  "http://localhost:3000",
+];
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
