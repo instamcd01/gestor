@@ -280,6 +280,39 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
     }
   }
 
+  Future<void> _voltarTudo() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Voltar tudo ao normal agora?'),
+        content: const Text('Desliga todos os ajustes de hoje no site, no WhatsApp e no iFood. No iFood o robô leva alguns minutos.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Voltar ao normal')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _ocupado = true);
+    try {
+      final r = Map<String, dynamic>.from(await supabase.rpc('ajustes_hoje_voltar_tudo') as Map);
+      final falhas = ((r['itens'] as List?) ?? []).cast<Map>().where((i) => i['ok'] != true).toList();
+      await _carregarPainel();
+      await _carregar(silencioso: true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: Duration(seconds: falhas.isEmpty ? 4 : 8),
+        content: Text(falhas.isEmpty
+            ? 'Voltando ao normal.'
+            : 'Voltou, menos: ${falhas.map((f) => '${_rotulos[f['chave']] ?? f['chave']} (${f['erro']})').join('; ')}'),
+      ));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
   static const _rotulos = {
     'prazo': 'prazo',
     'taxa': 'taxa',
@@ -355,6 +388,17 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
                   ),
                 ],
               ),
+              if (((_painel?['estado'] as Map?) ?? {}).values.any((e) => (e as Map)['ligado'] == true)) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.undo),
+                    label: const Text('Voltar tudo ao normal'),
+                    onPressed: _ocupado ? null : _voltarTudo,
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               Row(
                 children: [
