@@ -1153,24 +1153,6 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
               // 99Food: handover_code (código de entrega/coleta) e handover_page_url (confirmação de entrega).
               if (venda.canalVenda == '99food' && (venda.codigoRetiradaExibicao ?? '').isNotEmpty)
                 _linhaInfo(Icons.qr_code_2, 'Código de entrega (99Food)', venda.codigoRetiradaExibicao!),
-              if (venda.canalVenda == '99food' && (venda.linkConfirmacaoEntrega ?? '').isNotEmpty)
-                InkWell(
-                  onTap: () async {
-                    final uri = Uri.parse(venda.linkConfirmacaoEntrega!);
-                    if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Row(
-                      children: [
-                        Icon(Icons.link, size: 16, color: Theme.of(context).colorScheme.primary),
-                        const SizedBox(width: 6),
-                        Text('Abrir confirmação de entrega (99Food)',
-                            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary, decoration: TextDecoration.underline)),
-                      ],
-                    ),
-                  ),
-                ),
               _linhaInfo(Icons.receipt_long, 'ID da Venda', venda.idVenda ?? '-'),
             ],
           ),
@@ -1227,7 +1209,7 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
             ),
           ),
 
-        if (venda.ehMarketplace && !venda.cancelada && !venda.finalizada) _cardMarketplaceAcompanhamento(venda),
+        if (venda.ehPlataformaDelivery && !venda.cancelada && !venda.finalizada) _cardMarketplaceAcompanhamento(venda),
       ],
     );
   }
@@ -1387,7 +1369,7 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
   Widget _cardMarketplaceAcompanhamento(Venda venda) {
     final dateFormat = DateFormat('dd/MM HH:mm');
     return _card(
-      titulo: 'Acompanhamento iFood',
+      titulo: 'Acompanhamento ${venda.nomePlataforma}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1422,8 +1404,8 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
           ] else
             Text(
               venda.entregadorTipo == 'MERCHANT'
-                  ? 'Esse pedido é entregue pela própria loja — não tem rastreio da iFood.'
-                  : 'Rastreio ainda não disponível — só aparece quando a entrega usa entregador da própria iFood.',
+                  ? 'Esse pedido é entregue pela própria loja — não tem rastreio da ${venda.nomePlataforma}.'
+                  : 'Rastreio ainda não disponível — só aparece quando a entrega usa entregador da própria ${venda.nomePlataforma}.',
               style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           const SizedBox(height: 10),
@@ -1435,7 +1417,7 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
                       ? 'Código confirmado ✓'
                       : venda.codigoConfirmacaoStatus == 'invalido'
                           ? (venda.codigoConfirmacaoErro ?? 'Código inválido')
-                          : 'Confirme direto aqui — sem precisar abrir o link da iFood.',
+                          : 'Confirme direto aqui — sem precisar abrir o link da ${venda.nomePlataforma}.',
                   style: TextStyle(
                     fontSize: 13,
                     color: venda.codigoConfirmacaoStatus == 'valido'
@@ -1460,29 +1442,12 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
                 Icon(Icons.qr_code_2, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
                 const SizedBox(width: 6),
                 Text(
-                  'Código de retirada: ${venda.codigoRetiradaExibicao}',
+                  venda.canalVenda == '99food'
+                      ? 'Código de entrega (o cliente informa): ${venda.codigoRetiradaExibicao}'
+                      : 'Código de retirada: ${venda.codigoRetiradaExibicao}',
                   style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
               ],
-            ),
-          ],
-          if (venda.linkConfirmacaoEntrega != null && venda.linkConfirmacaoEntrega!.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            InkWell(
-              onTap: () async {
-                final uri = Uri.parse(venda.linkConfirmacaoEntrega!);
-                if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
-              },
-              child: Row(
-                children: [
-                  Icon(Icons.link, size: 16, color: Theme.of(context).colorScheme.primary),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Abrir confirmação de entrega (99Food)',
-                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary, decoration: TextDecoration.underline),
-                  ),
-                ],
-              ),
             ),
           ],
         ],
