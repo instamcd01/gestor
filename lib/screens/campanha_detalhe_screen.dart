@@ -101,6 +101,15 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
   late bool _envioAutomatico = widget.campanha.envioAutomatico;
   bool _salvandoEnvioAutomatico = false;
 
+  // Envio pelo WhatsApp oficial (configurável por campanha, 05/12). Cópia
+  // local porque `widget.campanha` é imutável e a config muda nesta tela.
+  late String? _modelo = widget.campanha.modeloWhatsapp;
+  late String? _modeloImagemUrl = widget.campanha.modeloImagemUrl;
+  late List<String> _modeloVariaveis = widget.campanha.modeloVariaveis;
+  late String? _modeloTexto = widget.campanha.modeloTexto;
+  Future<({int aptos, int aguardando, int enviadosOficial})>? _futuroPreviaOficial;
+  bool _liberandoOficial = false;
+
   Future<void> _alterarEnvioAutomatico(bool ligado) async {
     setState(() => _salvandoEnvioAutomatico = true);
     try {
@@ -118,7 +127,7 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
   /// Botão do envio automático. Só liga com modelo aprovado na Meta; o envio
   /// manual (lista abaixo) segue funcionando de qualquer jeito.
   Widget _cartaoEnvioAutomatico() {
-    final semModelo = widget.campanha.modeloWhatsapp == null;
+    final semModelo = _modelo == null;
     final atraso = widget.campanha.envioAtrasoMinutos;
     final quando = atraso < 60 ? '$atraso min' : '${(atraso / 60).toStringAsFixed(atraso % 60 == 0 ? 0 : 1)} h';
     return Card(
@@ -137,6 +146,268 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
             : _alterarEnvioAutomatico,
       ),
     );
+  }
+
+  static const _rotulosVariaveis = {
+    'nome': 'Nome do cliente',
+    'produto_ultimo_pedido': 'Produto do último pedido (com estoque)',
+    'loja': 'Nome da loja',
+  };
+
+  /// Cartão do envio pelo número oficial da loja: o modelo aprovado na Meta
+  /// sai com imagem, texto e botões, sem abrir conversa por conversa.
+  Widget _cartaoWhatsappOficial() {
+    final arquivada = widget.campanha.arquivada;
+    final previaImagem = _modeloImagemUrl?.replaceAll('{nome}', 'Maria');
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.verified_outlined, size: 20),
+                const SizedBox(width: 8),
+                Expanded(child: Text('WhatsApp oficial', style: Theme.of(context).textTheme.titleMedium)),
+                TextButton.icon(
+                  onPressed: arquivada ? null : _abrirConfigWhatsappOficial,
+                  icon: const Icon(Icons.settings_outlined, size: 18),
+                  label: const Text('Configurar'),
+                ),
+              ],
+            ),
+            Text(
+              _modelo == null
+                  ? 'Configure um modelo aprovado pela Meta pra mandar pelo número oficial da loja, com imagem e botões.'
+                  : 'Modelo: $_modelo · {{n}}: ${_modeloVariaveis.map((v) => _rotulosVariaveis[v] ?? v).join(', ')}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (previaImagem != null) ...[
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(
+                  previaImagem,
+                  height: 140,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Text('Não deu pra carregar a prévia da imagem.'),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            FutureBuilder<({int aptos, int aguardando, int enviadosOficial})>(
+              future: _futuroPreviaOficial,
+              builder: (context, snap) {
+                final p = snap.data;
+                final aptos = p?.aptos ?? 0;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (snap.hasError)
+                      Text('Não deu pra contar os contatos: ${snap.error}', style: const TextStyle(color: Colors.red))
+                    else if (p != null)
+                      Text('$aptos podem receber agora · ${p.aguardando} na fila de envio · ${p.enviadosOficial} já receberam pelo oficial'),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: (_modelo == null || arquivada || _liberandoOficial || aptos == 0)
+                          ? null
+                          : () => _enviarWhatsappOficial(aptos),
+                      icon: _liberandoOficial
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.send),
+                      label: const Text('Enviar pelo WhatsApp oficial'),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _enviarWhatsappOficial(int aptos) async {
+    final qtdController = TextEditingController(text: '${aptos < 30 ? aptos : 30}');
+    var controlePct = 20;
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Enviar pelo WhatsApp oficial'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Sai pelo número oficial da loja o modelo "$_modelo", com imagem e botões. '
+                    'Vai pros próximos contatos da lista (melhores primeiro), das 8h às 20h. '
+                    'Fora desse horário fica na fila até as 8h.'),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: qtdController,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(labelText: 'Quantos contatos agora (de $aptos)', border: const OutlineInputBorder()),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<int>(
+                  initialValue: controlePct,
+                  decoration: const InputDecoration(labelText: 'Grupo de controle', border: OutlineInputBorder()),
+                  items: const [0, 10, 20, 30]
+                      .map((v) => DropdownMenuItem(value: v, child: Text(v == 0 ? 'Sem grupo de controle' : '$v% não recebem (pra medir)')))
+                      .toList(),
+                  onChanged: (v) => setD(() => controlePct = v ?? 20),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'O grupo de controle não recebe nada: comparando as compras dele com as de quem recebeu, '
+                  'dá pra saber quanto a mensagem vendeu de verdade.',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enviar')),
+          ],
+        ),
+      ),
+    );
+    final qtd = int.tryParse(qtdController.text.trim()) ?? 0;
+    qtdController.dispose();
+    if (confirmado != true || qtd <= 0 || !mounted) return;
+    setState(() => _liberandoOficial = true);
+    try {
+      final r = await CampanhaAtivacaoRepository()
+          .liberarEnvioOficial(widget.campanha.id, qtd: qtd, controlePct: controlePct);
+      if (!mounted) return;
+      final partes = [
+        '${r.liberados} na fila de envio',
+        if (r.controle > 0) '${r.controle} no grupo de controle',
+        if (r.semProduto > 0) '${r.semProduto} sem o produto em estoque (ficaram de fora)',
+        '${r.restantes} ainda podem receber',
+      ];
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(partes.join(' · ')), duration: const Duration(seconds: 6)));
+      await _recarregar();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não deu pra enviar: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _liberandoOficial = false);
+    }
+  }
+
+  Future<void> _abrirConfigWhatsappOficial() async {
+    final modeloCtrl = TextEditingController(text: _modelo ?? '');
+    final imagemCtrl = TextEditingController(text: _modeloImagemUrl ?? '');
+    final textoCtrl = TextEditingController(text: _modeloTexto ?? '');
+    final vars = List<String?>.generate(3, (i) => i < _modeloVariaveis.length ? _modeloVariaveis[i] : null);
+    final salvar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Configurar WhatsApp oficial'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: modeloCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome do modelo aprovado na Meta',
+                      hintText: 'ex.: natal_estoque_v2',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: imagemCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Imagem do topo (endereço https, opcional)',
+                      helperText: 'Use {nome} pra escrever o nome do cliente na imagem. Só se o modelo tiver imagem no topo.',
+                      helperMaxLines: 2,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < 3; i++) ...[
+                    DropdownButtonFormField<String?>(
+                      initialValue: vars[i],
+                      decoration: InputDecoration(labelText: 'Variável {{${i + 1}}} do modelo', border: const OutlineInputBorder()),
+                      items: [
+                        const DropdownMenuItem<String?>(value: null, child: Text('Nenhuma')),
+                        ..._rotulosVariaveis.entries.map((e) => DropdownMenuItem<String?>(value: e.key, child: Text(e.value))),
+                      ],
+                      onChanged: (v) => setD(() => vars[i] = v),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Text(
+                    'Com "Produto do último pedido", quem não tem esse produto em estoque fica de fora.',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: textoCtrl,
+                    minLines: 3,
+                    maxLines: 8,
+                    decoration: const InputDecoration(
+                      labelText: 'Texto do modelo (fica na conversa pra atendente)',
+                      helperText: 'Aceita {nome}, {produto} e {loja}.',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Salvar')),
+          ],
+        ),
+      ),
+    );
+    final modelo = modeloCtrl.text.trim();
+    final imagem = imagemCtrl.text.trim();
+    final texto = textoCtrl.text.trim();
+    modeloCtrl.dispose();
+    imagemCtrl.dispose();
+    textoCtrl.dispose();
+    if (salvar != true || !mounted) return;
+    if (imagem.isNotEmpty && !imagem.startsWith('https://')) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A imagem precisa ser um endereço https://')));
+      return;
+    }
+    // variáveis em ordem, sem buraco ({{1}} vazio e {{2}} preenchido não existe no modelo)
+    final variaveis = vars.whereType<String>().toList();
+    try {
+      await CampanhaAtivacaoRepository().salvarConfigWhatsappOficial(
+        campanhaId: widget.campanha.id,
+        modelo: modelo.isEmpty ? null : modelo,
+        imagemUrl: imagem.isEmpty ? null : imagem,
+        variaveis: variaveis,
+        texto: texto.isEmpty ? null : texto,
+      );
+      if (!mounted) return;
+      setState(() {
+        _modelo = modelo.isEmpty ? null : modelo;
+        _modeloImagemUrl = imagem.isEmpty ? null : imagem;
+        _modeloVariaveis = variaveis;
+        _modeloTexto = texto.isEmpty ? null : texto;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Configuração salva')));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não deu pra salvar: $e')));
+      }
+    }
   }
 
   @override
@@ -264,6 +535,7 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
   void _carregar() {
     _futuroMetricas = CampanhaAtivacaoRepository().obterMetricas(widget.campanha.id);
     _futuroContatos = CampanhaAtivacaoRepository().listarContatos(widget.campanha.id);
+    _futuroPreviaOficial = CampanhaAtivacaoRepository().previaEnvioOficial(widget.campanha.id);
     _contatosCache = null;
     _primeiraSelecaoFeita = false;
   }
@@ -717,6 +989,8 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
                 const SizedBox(height: 16),
               ],
               _cartaoEnvioAutomatico(),
+              const SizedBox(height: 8),
+              _cartaoWhatsappOficial(),
               const SizedBox(height: 16),
               FutureBuilder<MetricasCampanha>(
                 future: _futuroMetricas,
@@ -981,6 +1255,11 @@ class _Metrica extends StatelessWidget {
       return ('Inativo', Colors.grey.shade600);
     case 'regular':
       return ('Regular', Colors.blue.shade700);
+    // campanhas de lote (Voltei, Natal): quem comprou no Natal passado e quem tem 3+ pedidos
+    case 'natal_25':
+      return ('Comprou no Natal 25', Colors.red.shade700);
+    case 'fiel':
+      return ('Fiel', Colors.amber.shade800);
     default:
       return ('', Colors.transparent);
   }

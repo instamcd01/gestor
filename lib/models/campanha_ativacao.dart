@@ -25,6 +25,15 @@ class CampanhaAtivacao {
   final String? modeloWhatsapp;
   final int envioAtrasoMinutos;
 
+  /// Envio pelo WhatsApp oficial, configurável por campanha (05/12):
+  /// cabeçalho de imagem do modelo (`{nome}` vira o primeiro nome do
+  /// cliente), variáveis do corpo em ordem ({{1}}, {{2}}...: `nome`,
+  /// `produto_ultimo_pedido`, `loja`) e o texto gravado na conversa depois
+  /// do envio (aceita {nome}, {produto}, {loja}).
+  final String? modeloImagemUrl;
+  final List<String> modeloVariaveis;
+  final String? modeloTexto;
+
   bool get arquivada => arquivadaEm != null;
 
   CampanhaAtivacao({
@@ -38,6 +47,9 @@ class CampanhaAtivacao {
     this.envioAutomatico = false,
     this.modeloWhatsapp,
     this.envioAtrasoMinutos = 60,
+    this.modeloImagemUrl,
+    this.modeloVariaveis = const ['nome'],
+    this.modeloTexto,
   });
 
   factory CampanhaAtivacao.fromSupabase(Map<String, dynamic> row) {
@@ -52,6 +64,9 @@ class CampanhaAtivacao {
       envioAutomatico: row['envio_automatico'] as bool? ?? false,
       modeloWhatsapp: row['modelo_whatsapp'] as String?,
       envioAtrasoMinutos: (row['envio_atraso_minutos'] as num?)?.toInt() ?? 60,
+      modeloImagemUrl: row['modelo_imagem_url'] as String?,
+      modeloVariaveis: (row['modelo_variaveis'] as List?)?.map((e) => e.toString()).toList() ?? const ['nome'],
+      modeloTexto: row['modelo_texto'] as String?,
     );
   }
 }

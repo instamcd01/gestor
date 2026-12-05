@@ -81,6 +81,55 @@ class CampanhaAtivacaoRepository {
     await supabase.from('campanhas_ativacao').update({'envio_automatico': ligado}).eq('id', campanhaId);
   }
 
+  /// Configuração do envio pelo WhatsApp oficial (modelo aprovado na Meta,
+  /// imagem do cabeçalho, variáveis e texto que fica na conversa).
+  Future<void> salvarConfigWhatsappOficial({
+    required String campanhaId,
+    required String? modelo,
+    required String? imagemUrl,
+    required List<String> variaveis,
+    required String? texto,
+  }) async {
+    await supabase.from('campanhas_ativacao').update({
+      'modelo_whatsapp': modelo,
+      'modelo_imagem_url': imagemUrl,
+      'modelo_variaveis': variaveis,
+      'modelo_texto': texto,
+    }).eq('id', campanhaId);
+  }
+
+  /// Quantos contatos podem receber agora, quantos já estão na fila e
+  /// quantos já receberam pelo número oficial.
+  Future<({int aptos, int aguardando, int enviadosOficial})> previaEnvioOficial(String campanhaId) async {
+    final r = await supabase.rpc('campanha_previa_envio_oficial', params: {'p_campanha_id': campanhaId}) as Map;
+    return (
+      aptos: (r['aptos'] as num?)?.toInt() ?? 0,
+      aguardando: (r['aguardando'] as num?)?.toInt() ?? 0,
+      enviadosOficial: (r['enviados_oficial'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// Libera os próximos [qtd] contatos (por prioridade) pro envio pelo
+  /// número oficial; [controlePct]% viram grupo de controle (não recebem).
+  /// A fila do n8n manda em poucos minutos, das 8h às 20h.
+  Future<({int liberados, int controle, int semProduto, int restantes})> liberarEnvioOficial(
+    String campanhaId, {
+    required int qtd,
+    required int controlePct,
+  }) async {
+    final r = await supabase.rpc('campanha_liberar_envio_oficial', params: {
+      'p_campanha_id': campanhaId,
+      'p_qtd': qtd,
+      'p_controle_pct': controlePct,
+    }) as Map;
+    return (
+      liberados: (r['liberados'] as num?)?.toInt() ?? 0,
+      controle: (r['controle'] as num?)?.toInt() ?? 0,
+      semProduto: (r['sem_produto'] as num?)?.toInt() ?? 0,
+      restantes: (r['restantes'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   Future<void> desarquivar(String campanhaId) async {
     await supabase.from('campanhas_ativacao').update({'deleted_at': null}).eq('id', campanhaId);
   }
