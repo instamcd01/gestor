@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -22,7 +24,10 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
   bool _carregando = true;
   bool _salvando = false;
   bool _alterado = false;
-  bool _ligando = false;
+  bool _ocupado = false;
+  Map<String, dynamic>? _painel;
+  String _perfilHoje = 'feriado';
+  Timer? _timer;
   String? _erro;
 
   static const _padrao = {'ativo': true, 'prazo': 30, 'frete_gratis': 20, 'taxa_ate3km': 1, 'taxa_acima3km': 2};
@@ -31,24 +36,37 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
   void initState() {
     super.initState();
     _carregar();
+    _carregarPainel();
   }
 
-  Future<void> _carregar() async {
-    setState(() {
-      _carregando = true;
-      _erro = null;
-    });
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  /// [silencioso]: recarrega sem o carregando na tela toda e sem descartar
+  /// mudanças de perfil ainda não salvas (usado depois dos interruptores).
+  Future<void> _carregar({bool silencioso = false}) async {
+    if (!silencioso) {
+      setState(() {
+        _carregando = true;
+        _erro = null;
+      });
+    }
     try {
       final r = Map<String, dynamic>.from(await supabase.rpc('modo_domingo_feriado_resumo') as Map);
       final perfis = r['perfis'] == null ? <String, dynamic>{} : Map<String, dynamic>.from(r['perfis'] as Map);
-      _perfis
-        ..['domingo'] = Map<String, dynamic>.from((perfis['domingo'] as Map?) ?? _padrao)
-        ..['feriado'] = Map<String, dynamic>.from((perfis['feriado'] as Map?) ?? _padrao);
+      if (!(silencioso && _alterado)) {
+        _perfis
+          ..['domingo'] = Map<String, dynamic>.from((perfis['domingo'] as Map?) ?? _padrao)
+          ..['feriado'] = Map<String, dynamic>.from((perfis['feriado'] as Map?) ?? _padrao);
+      }
       if (mounted) setState(() => _dados = r);
     } catch (e) {
-      if (mounted) setState(() => _erro = 'Não deu pra carregar. Puxe pra tentar de novo.');
+      if (mounted && !silencioso) setState(() => _erro = 'Não deu pra carregar. Puxe pra tentar de novo.');
     } finally {
-      if (mounted) setState(() => _carregando = false);
+      if (mounted && !silencioso) setState(() => _carregando = false);
     }
   }
 
@@ -181,68 +199,56 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
     );
   }
 
-  Widget _cartaoHoje() {
-    final hoje = ((_dados?['hoje'] as List?) ?? []).cast<Map>();
-    final ativos = hoje.where((a) => a['status'] == 'ativo').length;
-    final pulados = hoje.where((a) => a['status'] == 'pulado').length;
-    final origem = hoje.map((a) => (a['detalhe'] as String?) ?? '').firstWhere(
-          (d) => d.startsWith('automático') || d.startsWith('manual'),
-          orElse: () => '',
-        );
-    final String texto;
-    if (hoje.isEmpty) {
-      texto = 'Hoje está tudo no normal.';
-    } else if (ativos > 0) {
-      final rotulo = origem.replaceFirst('automático: ', 'modo ').replaceFirst('manual: ', 'ligado à mão: ');
-      texto = 'Ligado hoje${origem.isNotEmpty ? ' ($rotulo)' : ''}: $ativos ajuste(s) valendo, voltam à meia-noite.'
-          '${pulados > 0 ? ' $pulados não voltaram porque você mudou à mão.' : ''}';
-    } else {
-      texto = 'Os ajustes de hoje já voltaram ao normal.';
+  // ---------- Hoje: um interruptor por ajuste + atalhos Domingo/Feriado ----------
+
+  Future<void> _carregarPainel() async {
+    try {
+      final r = Map<String, dynamic>.from(await supabase.rpc('ajustes_hoje_painel') as Map);
+      if (!mounted) return;
+      setState(() => _painel = r);
+      _ajustarAtualizacao();
+    } catch (_) {
+      // o restante da tela continua funcionando
     }
-    final podeEditar = context.read<AuthProvider>().podeVerFinancas;
-    return Card(
-      child: Column(
-        children: [
-          ListTile(
-            leading: Icon(ativos > 0 ? Icons.toggle_on : Icons.toggle_off_outlined, color: ativos > 0 ? Colors.green : null),
-            title: const Text('Hoje no site e no WhatsApp'),
-            subtitle: Text(texto),
-          ),
-          if (podeEditar)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: ativos > 0
-                    ? OutlinedButton.icon(
-                        icon: const Icon(Icons.undo),
-                        label: Text(_ligando ? 'Voltando…' : 'Voltar ao normal agora'),
-                        onPressed: _ligando ? null : _desligarHoje,
-                      )
-                    : FilledButton.icon(
-                        icon: const Icon(Icons.thunderstorm_outlined),
-                        label: Text(_ligando ? 'Ligando…' : 'Ligar modo feriado hoje (chuva, movimento alto)'),
-                        onPressed: _ligando ? null : _ligarHoje,
-                      ),
-              ),
-            ),
-        ],
-      ),
-    );
   }
 
-  Future<void> _ligarHoje() async {
-    final f = _perfis['feriado']!;
+  /// Enquanto o robô do iFood tem tarefa na fila, atualiza a cada 20 s.
+  void _ajustarAtualizacao() {
+    final estado = (_painel?['estado'] as Map?) ?? {};
+    final aguardando = estado.values.any((e) => (e as Map)['status'] == 'aguardando');
+    if (aguardando && _timer == null) {
+      _timer = Timer.periodic(const Duration(seconds: 20), (_) => _carregarPainel());
+    } else if (!aguardando) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  Map _estado(String chave) => ((_painel?['estado'] as Map?)?[chave] as Map?) ?? const {};
+
+  Future<void> _definir(String chave, bool ligar) async {
+    setState(() => _ocupado = true);
+    try {
+      await supabase.rpc('ajuste_hoje_definir', params: {'p_chave': chave, 'p_ligar': ligar, 'p_perfil': _perfilHoje});
+      await _carregarPainel();
+      await _carregar(silencioso: true);
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
+  Future<void> _aplicarPerfil(String perfil) async {
+    final nome = perfil == 'domingo' ? 'Domingo' : 'Feriado';
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Ligar modo feriado hoje?'),
+        title: Text('Ligar tudo do $nome hoje?'),
         content: Text(
-          'No site e no WhatsApp, até a meia-noite:\n'
-          '• prazo de entrega +${_n(f, 'prazo').toInt()} min\n'
-          '• taxa +R\$ ${_n(f, 'taxa_ate3km').toInt()} até 3 km e +R\$ ${_n(f, 'taxa_acima3km').toInt()} acima\n'
-          '• frete grátis só a partir de +R\$ ${_n(f, 'frete_gratis').toInt()}\n\n'
-          'O iFood não muda: lá é a pré-configuração FERIADO no Portal do Parceiro.',
+          'Liga agora os ajustes do $nome no site, no WhatsApp e no iFood'
+          '${perfil == 'domingo' ? ' (no domingo a loja continua nas promoções do iFood)' : ''}. '
+          'Tudo volta ao normal sozinho à noite. Depois dá pra desligar item por item.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
@@ -251,27 +257,150 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
       ),
     );
     if (ok != true) return;
-    await _executar(() => supabase.rpc('ligar_modo_alta_demanda_hoje', params: {'p_motivo': 'chuva/movimento alto'}),
-        'Modo feriado ligado até a meia-noite.');
-  }
-
-  Future<void> _desligarHoje() async {
-    final hoje = DateTime.now().toIso8601String().substring(0, 10);
-    await _executar(() => supabase.rpc('cancelar_ajustes_alta_demanda', params: {'p_data': hoje}),
-        'Voltou ao normal.');
-  }
-
-  Future<void> _executar(Future<dynamic> Function() chamada, String sucesso) async {
-    setState(() => _ligando = true);
+    setState(() {
+      _ocupado = true;
+      _perfilHoje = perfil;
+    });
     try {
-      await chamada();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(sucesso)));
-      await _carregar();
+      final r = Map<String, dynamic>.from(await supabase.rpc('ajustes_hoje_aplicar_perfil', params: {'p_perfil': perfil}) as Map);
+      final falhas = ((r['itens'] as List?) ?? []).cast<Map>().where((i) => i['ok'] != true).toList();
+      await _carregarPainel();
+      await _carregar(silencioso: true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: Duration(seconds: falhas.isEmpty ? 4 : 8),
+        content: Text(falhas.isEmpty
+            ? '$nome ligado. Volta ao normal sozinho à noite.'
+            : '$nome ligado, menos: ${falhas.map((f) => '${_rotulos[f['chave']] ?? f['chave']} (${f['erro']})').join('; ')}'),
+      ));
     } on PostgrestException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
-      if (mounted) setState(() => _ligando = false);
+      if (mounted) setState(() => _ocupado = false);
     }
+  }
+
+  static const _rotulos = {
+    'prazo': 'prazo',
+    'taxa': 'taxa',
+    'frete_gratis': 'frete grátis',
+    'ifood_preconfig': 'pré-configuração do iFood',
+    'ifood_minimo': 'pedido mínimo do iFood',
+    'ifood_promocoes': 'promoções do iFood',
+  };
+
+  /// Linha de status do robô do iFood.
+  String _statusRobo(Map e) => switch (e['status']) {
+        'aguardando' => ' · aguardando o robô…',
+        'ok' => ' · feito ✅',
+        'erro' => ' · falhou ⚠️ ${e['erro'] ?? ''} (desligue e ligue de novo pra tentar outra vez)',
+        _ => '',
+      };
+
+  Widget _interruptor(String chave, String titulo, String detalhe, {bool habilitado = true, String extra = ''}) {
+    final e = _estado(chave);
+    final ligado = e['ligado'] == true;
+    final podeEditar = context.read<AuthProvider>().podeVerFinancas;
+    return SwitchListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: Text(titulo),
+      subtitle: Text('$detalhe$extra', style: const TextStyle(fontSize: 12)),
+      value: ligado,
+      onChanged: !podeEditar || !habilitado || _ocupado ? null : (v) => _definir(chave, v),
+    );
+  }
+
+  Widget _cartaoHoje() {
+    final hoje = ((_dados?['hoje'] as List?) ?? []).cast<Map>();
+    final pulados = hoje.where((a) => a['status'] == 'pulado').length;
+    final podeEditar = context.read<AuthProvider>().podeVerFinancas;
+    final site = _perfis[_perfilHoje]!;
+    final ifood = (_painel?['ifood'] as Map?) ?? const {};
+    final ifoodOk = _painel?['ifood_disponivel'] == true;
+    final preconfig = ifood['preconfig_$_perfilHoje'] ?? '—';
+    final minimo = ifood['minimo_$_perfilHoje'];
+    final promos = ((ifood['promocoes'] as List?) ?? const []).length;
+    final ePromo = _estado('ifood_promocoes');
+    final ePre = _estado('ifood_preconfig');
+    final eMin = _estado('ifood_minimo');
+    const titulo = TextStyle(fontWeight: FontWeight.w600, fontSize: 13);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Hoje (chuva, movimento alto…)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+            const Text('Liga na hora e volta ao normal sozinho à noite.', style: TextStyle(fontSize: 12)),
+            if (podeEditar) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      icon: const Icon(Icons.weekend_outlined),
+                      label: const Text('Tudo do Domingo'),
+                      onPressed: _ocupado ? null : () => _aplicarPerfil('domingo'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      icon: const Icon(Icons.celebration_outlined),
+                      label: const Text('Tudo do Feriado'),
+                      onPressed: _ocupado ? null : () => _aplicarPerfil('feriado'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Expanded(child: Text('Valores dos interruptores:', style: TextStyle(fontSize: 12))),
+                  SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                    segments: const [
+                      ButtonSegment(value: 'domingo', label: Text('Domingo')),
+                      ButtonSegment(value: 'feriado', label: Text('Feriado')),
+                    ],
+                    selected: {_perfilHoje},
+                    onSelectionChanged: _ocupado ? null : (s) => setState(() => _perfilHoje = s.first),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 8),
+            const Text('Site e WhatsApp · volta à meia-noite', style: titulo),
+            _interruptor('prazo', 'Prazo de entrega', '+${_n(site, 'prazo').toInt()} min'),
+            _interruptor('taxa', 'Taxa de entrega',
+                '+R\$ ${_n(site, 'taxa_ate3km').toInt()} até 3 km, +R\$ ${_n(site, 'taxa_acima3km').toInt()} acima'),
+            _interruptor('frete_gratis', 'Mínimo do frete grátis', '+R\$ ${_n(site, 'frete_gratis').toInt()}'),
+            if (pulados > 0)
+              Text('$pulados faixa(s) não voltaram porque você mudou o valor à mão hoje.',
+                  style: const TextStyle(fontSize: 12, color: Colors.deepOrange)),
+            const SizedBox(height: 8),
+            const Text('iFood · robô do Portal, volta às 23h25', style: titulo),
+            if (!ifoodOk)
+              const Text('Robô do iFood desligado ou desconectado (Integração iFood › Robôs do iFood).',
+                  style: TextStyle(fontSize: 12, color: Colors.deepOrange)),
+            _interruptor('ifood_preconfig', 'Pré-configuração de entrega',
+                ePre['ligado'] == true ? '${ePre['valor']} ativa' : 'Usa $preconfig (normal: ${ifood['preconfig_normal'] ?? 'Padrão'})',
+                habilitado: ifoodOk, extra: _statusRobo(ePre)),
+            _interruptor('ifood_minimo', 'Pedido mínimo',
+                eMin['ligado'] == true ? 'R\$ ${eMin['valor']}' : 'R\$ ${minimo ?? '—'} (normal: R\$ ${ifood['minimo_normal'] ?? '—'})',
+                habilitado: ifoodOk, extra: _statusRobo(eMin)),
+            _interruptor('ifood_promocoes', 'Sair das promoções pagas pela loja',
+                ePromo['ligado'] == true ? 'Saiu de ${ePromo['saiu']} de ${ePromo['total']}' : '$promos promoção(ões) de frete grátis com custo seu',
+                habilitado: ifoodOk, extra: _statusRobo(ePromo)),
+            const Text('O robô confere a fila a cada minuto; cada ação leva alguns minutos no Portal.',
+                style: TextStyle(fontSize: 11, color: Colors.grey)),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _cartaoIfood() {
@@ -310,7 +439,7 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Domingo e feriado')),
       body: RefreshIndicator(
-        onRefresh: _carregar,
+        onRefresh: () => Future.wait([_carregar(), _carregarPainel()]),
         child: _carregando
             ? const Center(child: CircularProgressIndicator())
             : ListView(
