@@ -22,6 +22,7 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
   bool _carregando = true;
   bool _salvando = false;
   bool _alterado = false;
+  bool _ligando = false;
   String? _erro;
 
   static const _padrao = {'ativo': true, 'prazo': 30, 'frete_gratis': 20, 'taxa_ate3km': 1, 'taxa_acima3km': 2};
@@ -184,23 +185,93 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
     final hoje = ((_dados?['hoje'] as List?) ?? []).cast<Map>();
     final ativos = hoje.where((a) => a['status'] == 'ativo').length;
     final pulados = hoje.where((a) => a['status'] == 'pulado').length;
-    final origem = hoje.map((a) => (a['detalhe'] as String?) ?? '').firstWhere((d) => d.startsWith('automático'), orElse: () => '');
+    final origem = hoje.map((a) => (a['detalhe'] as String?) ?? '').firstWhere(
+          (d) => d.startsWith('automático') || d.startsWith('manual'),
+          orElse: () => '',
+        );
     final String texto;
     if (hoje.isEmpty) {
       texto = 'Hoje está tudo no normal.';
     } else if (ativos > 0) {
-      texto = 'Ligado hoje${origem.isNotEmpty ? ' (${origem.replaceFirst('automático: ', 'modo ')})' : ''}: $ativos ajuste(s) valendo, voltam à meia-noite.'
+      final rotulo = origem.replaceFirst('automático: ', 'modo ').replaceFirst('manual: ', 'ligado à mão: ');
+      texto = 'Ligado hoje${origem.isNotEmpty ? ' ($rotulo)' : ''}: $ativos ajuste(s) valendo, voltam à meia-noite.'
           '${pulados > 0 ? ' $pulados não voltaram porque você mudou à mão.' : ''}';
     } else {
       texto = 'Os ajustes de hoje já voltaram ao normal.';
     }
+    final podeEditar = context.read<AuthProvider>().podeVerFinancas;
     return Card(
-      child: ListTile(
-        leading: Icon(ativos > 0 ? Icons.toggle_on : Icons.toggle_off_outlined, color: ativos > 0 ? Colors.green : null),
-        title: const Text('Hoje no site e no WhatsApp'),
-        subtitle: Text(texto),
+      child: Column(
+        children: [
+          ListTile(
+            leading: Icon(ativos > 0 ? Icons.toggle_on : Icons.toggle_off_outlined, color: ativos > 0 ? Colors.green : null),
+            title: const Text('Hoje no site e no WhatsApp'),
+            subtitle: Text(texto),
+          ),
+          if (podeEditar)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: ativos > 0
+                    ? OutlinedButton.icon(
+                        icon: const Icon(Icons.undo),
+                        label: Text(_ligando ? 'Voltando…' : 'Voltar ao normal agora'),
+                        onPressed: _ligando ? null : _desligarHoje,
+                      )
+                    : FilledButton.icon(
+                        icon: const Icon(Icons.thunderstorm_outlined),
+                        label: Text(_ligando ? 'Ligando…' : 'Ligar modo feriado hoje (chuva, movimento alto)'),
+                        onPressed: _ligando ? null : _ligarHoje,
+                      ),
+              ),
+            ),
+        ],
       ),
     );
+  }
+
+  Future<void> _ligarHoje() async {
+    final f = _perfis['feriado']!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ligar modo feriado hoje?'),
+        content: Text(
+          'No site e no WhatsApp, até a meia-noite:\n'
+          '• prazo de entrega +${_n(f, 'prazo').toInt()} min\n'
+          '• taxa +R\$ ${_n(f, 'taxa_ate3km').toInt()} até 3 km e +R\$ ${_n(f, 'taxa_acima3km').toInt()} acima\n'
+          '• frete grátis só a partir de +R\$ ${_n(f, 'frete_gratis').toInt()}\n\n'
+          'O iFood não muda: lá é a pré-configuração FERIADO no Portal do Parceiro.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ligar')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _executar(() => supabase.rpc('ligar_modo_alta_demanda_hoje', params: {'p_motivo': 'chuva/movimento alto'}),
+        'Modo feriado ligado até a meia-noite.');
+  }
+
+  Future<void> _desligarHoje() async {
+    final hoje = DateTime.now().toIso8601String().substring(0, 10);
+    await _executar(() => supabase.rpc('cancelar_ajustes_alta_demanda', params: {'p_data': hoje}),
+        'Voltou ao normal.');
+  }
+
+  Future<void> _executar(Future<dynamic> Function() chamada, String sucesso) async {
+    setState(() => _ligando = true);
+    try {
+      await chamada();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(sucesso)));
+      await _carregar();
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _ligando = false);
+    }
   }
 
   Widget _cartaoIfood() {
