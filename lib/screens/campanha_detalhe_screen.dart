@@ -564,7 +564,8 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
   bool get _personalizaPorProduto =>
       widget.campanha.origemSistema == 'prontos_recompra' ||
       widget.campanha.origemSistema == 'segunda_chance_recompra' ||
-      widget.campanha.origemSistema == 'reativacao_brinde';
+      widget.campanha.origemSistema == 'reativacao_brinde' ||
+      _modeloVariaveis.contains('produto_ultimo_pedido');
 
   /// Troca de contato: se ainda não tem nada digitado, usa a sugestão
   /// completa (com o tom certo pro perfil). Se já tem um texto (editado ou
@@ -698,7 +699,7 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
         final frase = _fraseProdutos(produtos);
         if (corpo.contains(frase)) {
           corpo = corpo.replaceFirst(frase, '{produtos}');
-        } else if (!corpo.contains('{produtos}')) {
+        } else if (!corpo.contains(RegExp(r'\{produtos?\}'))) {
           semProdutoDetectado = true;
         }
       }
@@ -742,7 +743,10 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
     final porProduto = _personalizaPorProduto && produtosPendentes.isNotEmpty;
     final links = porProduto ? _blocoLinksSite(site, produtosLinks) : '';
     if (padrao != null && padrao.trim().isNotEmpty) {
-      final corpo = porProduto ? padrao.replaceAll('{produtos}', _fraseProdutos(produtosPendentes)) : padrao;
+      // `{produto}` é o nome usado no texto do WhatsApp oficial; aqui vale igual.
+      final corpo = porProduto
+          ? padrao.replaceAll(RegExp(r'\{produtos?\}'), _fraseProdutos(produtosPendentes))
+          : padrao;
       return '${_saudacao(nome)} $corpo$links';
     }
     if (widget.campanha.origemSistema == 'reativacao_brinde' && produtosPendentes.isNotEmpty) {
@@ -755,6 +759,12 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
   }
 
   Future<void> _abrirWhatsApp(String telefone) async {
+    if (_mensagemController.text.contains(RegExp(r'\{(produtos?|nome|loja)\}'))) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('A mensagem ainda tem um campo entre chaves, como {produto}. Troque pelo texto certo antes de enviar.'),
+      ));
+      return;
+    }
     final texto = Uri.encodeComponent(_mensagemController.text);
     // Sem normalizar, um telefone salvo sem o "55" (comum em contato vindo
     // do job de carrinho abandonado, que grava `clientes.telefone` cru) vira
