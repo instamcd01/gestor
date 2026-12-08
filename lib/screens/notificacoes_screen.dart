@@ -59,6 +59,8 @@ import '../widgets/estado_erro_lista.dart';
       return (Icons.photo_camera_outlined, Colors.purple);
     case TipoNotificacao.socialErro:
       return (Icons.photo_camera_outlined, Colors.red);
+    case TipoNotificacao.chefeResumo:
+      return (Icons.assignment_outlined, Colors.teal);
     case TipoNotificacao.guiaRascunho:
       return (Icons.menu_book_outlined, Colors.blue);
     default:

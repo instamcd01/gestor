@@ -94,6 +94,21 @@ Future<void> abrirNotificacao({required String tipo, String? entidadeId}) async 
     }
   }
 
+  // Resumo do chefe de gabinete: não tem tela própria, abre o texto inteiro (a lista corta em 2 linhas).
+  if (tipo == TipoNotificacao.chefeResumo && entidadeId != null) {
+    final linha = await supabase.from('notificacoes').select('titulo, mensagem').eq('id', entidadeId).maybeSingle();
+    if (linha == null || !navegador.mounted) return;
+    await showDialog<void>(
+      context: navegador.context,
+      builder: (ctx) => AlertDialog(
+        title: Text(linha['titulo'] as String),
+        content: SingleChildScrollView(child: SelectableText(linha['mensagem'] as String)),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar'))],
+      ),
+    );
+    return;
+  }
+
   // Redes sociais: abre o calendário já no post do aviso.
   if (const [TipoNotificacao.socialStatus, TipoNotificacao.socialLembrete, TipoNotificacao.socialErro].contains(tipo)) {
     navegador.push(MaterialPageRoute(builder: (_) => RedesSociaisScreen(abrirGrupo: entidadeId)));

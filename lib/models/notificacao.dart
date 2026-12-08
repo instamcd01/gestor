@@ -43,6 +43,7 @@ class TipoNotificacao {
   static const socialStatus = 'social_status'; // social_avisar_status: hora de pôr a arte no status do WhatsApp
   static const socialLembrete = 'social_lembrete'; // social_lembrete_diario, 18h: amanhã está sem post
   static const socialErro = 'social_erro'; // Edge Function social-publicar
+  static const chefeResumo = 'chefe_resumo'; // chefe_avisar: resumo diário do chefe de gabinete (só dono e gerente)
   // cron food99-verificar-conexao (food99_verificar_conexao): app de lojista da 99 offline no horário da loja
   static const lojaDesconectada = 'marketplace_loja_desconectada';
   static const lojaReconectada = 'marketplace_loja_reconectada'; // fiscal_registrar_guia (guia do contador lida do e-mail pelo inari-fiscal)
