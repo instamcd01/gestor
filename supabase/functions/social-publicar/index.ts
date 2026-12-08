@@ -28,6 +28,7 @@ type Post = {
   titulo: string | null;
   midia_url: string;
   midia_tipo: "imagem" | "video";
+  midias_extra: string[] | null; // carrossel: imagens depois da capa
   copy_texto: string | null;
   meta_container_id: string | null;
   tentativas: number;
@@ -60,7 +61,23 @@ async function graph<T>(caminho: string, metodo: "GET" | "POST", params: Record<
   return j as T;
 }
 
+/** Um contêiner por imagem, um de cada vez (rajada faz a Meta restringir a conta), e o que junta todos. */
+async function criarCarrossel(p: Post, c: Conta): Promise<{ id: string }> {
+  const itens: string[] = [];
+  for (const url of [p.midia_url, ...p.midias_extra!]) {
+    const { id } = await graph<{ id: string }>(`/${c.ig_id}/media`, "POST", { image_url: url, is_carousel_item: "true" }, c.token!);
+    if (!(await esperarPronto(id, c.token!))) throw new ErroMeta("O Instagram demorou pra processar uma imagem do carrossel.", true);
+    itens.push(id);
+  }
+  return graph<{ id: string }>(`/${c.ig_id}/media`, "POST", {
+    media_type: "CAROUSEL",
+    children: itens.join(","),
+    caption: p.copy_texto ?? "",
+  }, c.token!);
+}
+
 function criarContainer(p: Post, c: Conta): Promise<{ id: string }> {
+  if (p.canal === "feed" && p.midias_extra?.length) return criarCarrossel(p, c);
   const video = p.midia_tipo === "video";
   const params: Record<string, string> = video ? { video_url: p.midia_url } : { image_url: p.midia_url };
   if (p.canal === "stories") params.media_type = "STORIES";
