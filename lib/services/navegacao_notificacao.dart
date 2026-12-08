@@ -18,6 +18,7 @@ import '../screens/editar_produto_screen.dart';
 import '../screens/fila_pedidos_screen.dart';
 import '../screens/importar_nota_fiscal_screen.dart';
 import '../screens/produtos_screen.dart';
+import '../screens/redes_sociais_screen.dart';
 
 /// Navigator do MaterialApp — o toque no push/aviso do desktop chega fora de
 /// qualquer tela, então precisa navegar sem um BuildContext próprio.
@@ -91,6 +92,12 @@ Future<void> abrirNotificacao({required String tipo, String? entidadeId}) async 
       navegador.push(MaterialPageRoute(builder: (_) => DicaDetalheScreen(guia: guia)));
       return;
     }
+  }
+
+  // Redes sociais: abre o calendário já no post do aviso.
+  if (const [TipoNotificacao.socialStatus, TipoNotificacao.socialLembrete, TipoNotificacao.socialErro].contains(tipo)) {
+    navegador.push(MaterialPageRoute(builder: (_) => RedesSociaisScreen(abrirGrupo: entidadeId)));
+    return;
   }
 
   // Atendente virtual chamou o dono: abre a conversa (resumo do pedido + rascunho).

@@ -22,6 +22,7 @@ import '../screens/kits_screen.dart';
 import '../screens/notificacoes_screen.dart';
 import '../screens/planejamento_screen.dart';
 import '../screens/produtos_screen.dart';
+import '../screens/redes_sociais_screen.dart';
 import '../screens/usuarios_screen.dart';
 import '../screens/vendas_screen.dart';
 
@@ -134,6 +135,13 @@ final List<AppDestino> appDestinos = [
     builder: (_) => const PlanejamentoScreen(),
     contador: (context) => context.watch<TarefaProvider>().tarefasPendentesHoje.length,
     modulos: [Modulos.planejamento],
+  ),
+  AppDestino(
+    titulo: 'Redes Sociais',
+    icone: Icons.photo_camera_outlined,
+    builder: (_) => const RedesSociaisScreen(),
+    papeisPermitidos: ['dono', 'gerente'],
+    modulos: [Modulos.conteudoSocial],
   ),
   AppDestino(
     titulo: 'Entregas',

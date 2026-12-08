@@ -70,9 +70,7 @@ class SugestaoContatoParado {
 
 /// Post de conteúdo social pendente de aprovação (`posts_conteudo`,
 /// status = 'pendente_aprovacao') — leitura simples (sem RPC própria).
-/// A aprovação/publicação de verdade é feita na automação
-/// `gestor-conteudo-social` (ainda não implantada — por isso esta seção
-/// pode ficar sempre vazia até lá); aqui só vira lembrete de revisar.
+/// A aprovação é feita em Redes Sociais; aqui só vira lembrete de revisar.
 class PostConteudoPendente {
   final String id;
   final String pilar;

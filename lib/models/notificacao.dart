@@ -40,6 +40,9 @@ class TipoNotificacao {
   static const whatsappAtendimento = 'whatsapp_atendimento';
   static const dataEspecial = 'data_especial'; // cron datas-especiais-avisar, 08:00
   static const guiaImposto = 'guia_imposto';
+  static const socialStatus = 'social_status'; // social_avisar_status: hora de pôr a arte no status do WhatsApp
+  static const socialLembrete = 'social_lembrete'; // social_lembrete_diario, 18h: amanhã está sem post
+  static const socialErro = 'social_erro'; // Edge Function social-publicar
   // cron food99-verificar-conexao (food99_verificar_conexao): app de lojista da 99 offline no horário da loja
   static const lojaDesconectada = 'marketplace_loja_desconectada';
   static const lojaReconectada = 'marketplace_loja_reconectada'; // fiscal_registrar_guia (guia do contador lida do e-mail pelo inari-fiscal)
@@ -165,6 +168,21 @@ const categoriasNotificacaoDisponiveis = [
     chave: TipoNotificacao.guiaRascunho,
     titulo: 'Dica nova pro site',
     descricao: 'Quando um Reel educativo da loja vira rascunho de página no site, esperando você revisar e publicar.',
+  ),
+  CategoriaNotificacao(
+    chave: TipoNotificacao.socialStatus,
+    titulo: 'Hora do status do WhatsApp',
+    descricao: 'No horário marcado, com a arte pronta pra você compartilhar no status.',
+  ),
+  CategoriaNotificacao(
+    chave: TipoNotificacao.socialLembrete,
+    titulo: 'Amanhã está sem post',
+    descricao: 'Às 18h, quando não há post aprovado pro dia seguinte no Instagram.',
+  ),
+  CategoriaNotificacao(
+    chave: TipoNotificacao.socialErro,
+    titulo: 'Post que não saiu',
+    descricao: 'Quando o Instagram recusa um post agendado.',
   ),
   CategoriaNotificacao(
     chave: TipoNotificacao.dataEspecial,

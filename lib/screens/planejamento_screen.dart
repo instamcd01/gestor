@@ -472,7 +472,7 @@ class _PlanejamentoScreenState extends State<PlanejamentoScreen> with SingleTick
           Text('Conteúdo Social', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(
-            'Posts gerados pela automação de conteúdo aguardando aprovação.',
+            'Posts esperando o seu ok em Redes Sociais.',
             style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 8),
@@ -482,8 +482,7 @@ class _PlanejamentoScreenState extends State<PlanejamentoScreen> with SingleTick
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 8),
               child: AvisoBanner(
-                texto: 'Nenhum post pendente — a automação de conteúdo social ainda não está implantada em '
-                    'produção, então esta seção fica vazia até lá.',
+                texto: 'Nenhum post esperando aprovação. O calendário completo fica em Redes Sociais.',
               ),
             )
           else

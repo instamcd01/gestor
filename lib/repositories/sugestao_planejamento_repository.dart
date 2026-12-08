@@ -39,15 +39,15 @@ class SugestaoPlanejamentoRepository {
   }
 
   /// Leitura direta de `posts_conteudo` (status pendente de aprovação) —
-  /// sem RPC, sem lógica própria. A tabela existe mas fica vazia até a
-  /// automação `gestor-conteudo-social` ser implantada; isso é esperado,
-  /// não um erro — a UI deve mostrar um aviso explicando, não só "vazio".
+  /// sem RPC, sem lógica própria. Um post tem uma linha por canal; a do status
+  /// do WhatsApp acompanha a do Instagram, então fica de fora pra não repetir.
   Future<List<PostConteudoPendente>> buscarConteudoPendente({required String empresaId}) async {
     final data = await supabase
         .from('posts_conteudo')
-        .select('id, pilar, formato, tema, canal, criado_em')
+        .select('id, pilar, formato, tema:titulo, canal, criado_em')
         .eq('empresa_id', empresaId)
         .eq('status', 'pendente_aprovacao')
+        .neq('canal', 'status')
         .order('criado_em', ascending: true);
     return (data as List).map((row) => PostConteudoPendente.fromSupabase(row as Map<String, dynamic>)).toList();
   }
