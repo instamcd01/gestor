@@ -32,8 +32,15 @@ void main() {
     expect(r.km, lessThan(14.5 * 1.112 * 1.55)); // volta ideal ~13–14 passos da grade
   });
 
-  test('links do Google Maps: 4 entregas por link, na ordem', () {
-    final l = linksGoogleMaps([for (var i = 1; i <= 5; i++) (lat: i.toDouble(), lon: 0.0)]);
+  test('links do Google Maps: até 10 entregas por link', () {
+    List<Uri> l(int n) => linksGoogleMaps([for (var i = 1; i <= n; i++) (lat: i.toDouble(), lon: 0.0)]);
+    expect(l(10).length, 1);
+    expect(l(10).single.queryParameters['waypoints']!.split('|').length, 9);
+    expect(l(11).length, 2);
+  });
+
+  test('links do Google Maps de 4 em 4 (navegador do celular), na ordem', () {
+    final l = linksGoogleMaps([for (var i = 1; i <= 5; i++) (lat: i.toDouble(), lon: 0.0)], porLink: 4);
     expect(l.length, 2);
     expect(l[0].queryParameters['waypoints'], '1.0,0.0|2.0,0.0|3.0,0.0');
     expect(l[0].queryParameters['destination'], '4.0,0.0');

@@ -132,9 +132,9 @@ OrdemEntregas melhorOrdemEntregas({
 }
 
 /// Links do Google Maps com as paradas NA ORDEM dada. Sem origem: o Maps parte
-/// de onde o celular está. No navegador do celular ele só aceita 3 paradas
-/// intermediárias, por isso cada link leva no máximo 4 entregas.
-List<Uri> linksGoogleMaps(List<({double lat, double lon})> pontos, {int porLink = 4}) {
+/// de onde o celular está. Limite do Google: 9 paradas intermediárias no aplicativo
+/// e no PC (10 entregas), só 3 no navegador do celular (4 entregas).
+List<Uri> linksGoogleMaps(List<({double lat, double lon})> pontos, {int porLink = 10}) {
   final links = <Uri>[];
   for (var i = 0; i < pontos.length; i += porLink) {
     final parte = pontos.sublist(i, math.min(i + porLink, pontos.length));

@@ -281,6 +281,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
   final Map<String, bool> _marcadas = {}; // o que foi marcado/desmarcado à mão na rota
   double _fatorRota = 1.55, _minPorKm = 2.5, _minPorParada = 3;
   bool _erroCarga = false;
+  int _porLink = 10; // entregas por link do Maps; 4 = limite do navegador do celular
   List<({String id, String nome, bool disponivel, double? lat, double? lon, DateTime? em})> _motoboys = [];
   bool _ligado = false;
   DateTime? _pausadoAte;
@@ -1441,7 +1442,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
   Widget _entregasDaLoja() {
     final naRota = _entregas.where(_naRota).toList();
     final naRua = _entregas.where((e) => e.saiu).length;
-    final links = linksGoogleMaps([for (final e in naRota) (lat: e.p.lat!, lon: e.p.lon!)]);
+    final links = linksGoogleMaps([for (final e in naRota) (lat: e.p.lat!, lon: e.p.lon!)], porLink: _porLink);
     return _caixa(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _tituloSecao('Entregas da loja · ${_entregas.length}',
@@ -1470,13 +1471,21 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
               _botao(
                   links.length == 1
                       ? 'Abrir a rota no Google Maps'
-                      : i * 4 + 1 == naRota.length
+                      : i * _porLink + 1 == naRota.length
                           ? 'Maps: parada ${naRota.length}'
-                          : 'Maps: paradas ${i * 4 + 1} a ${(i * 4 + 4).clamp(1, naRota.length)}',
+                          : 'Maps: paradas ${i * _porLink + 1} a ${(i * _porLink + _porLink).clamp(1, naRota.length)}',
                   () => _abrirLink(l),
                   principal: i == 0,
                   icone: Icons.navigation_outlined),
           ]),
+          if (naRota.length > 4)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(() => _porLink = _porLink == 10 ? 4 : 10),
+                child: Text(_porLink == 10 ? 'Faltou parada no Maps? Abrir de 4 em 4' : 'Abrir até 10 paradas de uma vez'),
+              ),
+            ),
         ],
       ]),
     );
