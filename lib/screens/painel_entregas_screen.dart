@@ -4,20 +4,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart' as osm;
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart' as ll;
+import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../providers/auth_provider.dart';
+import '../repositories/venda_repository.dart';
+import '../utils/ordem_entregas.dart';
 import '../widgets/rota_oferta_fila.dart';
 import 'entrega_oferta_acerto_screen.dart';
 import 'entrega_oferta_config_screen.dart';
 import 'entrega_oferta_resumo_screen.dart';
 import 'rotas_entrega_screen.dart';
 import 'trajeto_rota_screen.dart';
+import 'venda_detalhes_screen.dart';
 
 /// Painel de Entregas (26/11, desenho aprovado https://claude.ai/artifact/WTXKPmYdWim27QCo4zpbeb):
 /// junta as antigas "Rotas de Entrega" e "Rotas de motoboy". Cabeçalho (ofertas, chuva, rota da loja),
 /// faixa da chuva, resumo do dia, mapa (loja, motoboys pelo GPS, paradas), "Precisa de você",
 /// rotas (abertas / concluídas, com a lista de entregas), "Juntando pedidos" e o acerto do dia.
+///
+/// 08/12: "Entregas da loja" = todo pedido de entrega em andamento que não está com motoboy, inclusive
+/// os que já saíram (antes sumiam do mapa: ao marcar "saiu", o banco tira o pedido da rota de oferta e o
+/// mapa só desenhava rotas), numerados na melhor ordem. Sem motoboy pra receber oferta ([_modoLoja]), a
+/// tela esconde o que é só de oferta.
 ///
 /// Ações por RPC (entrega_oferta_*), só equipe da loja. [demo] = dados de exemplo da bancada
 /// (test_manual/main_painel_entregas.dart): mesmo formato das linhas do banco, sem rede.
@@ -198,6 +208,55 @@ class _RotaLoja {
       );
 }
 
+/// Pedido que a própria loja entrega (não está com motoboy), antes ou depois de sair.
+class _EntregaLoja {
+  final _PedidoRota p;
+  final String endereco;
+  final bool agendado;
+  final bool economica;
+  final DateTime? inicio;
+  _EntregaLoja(this.p, this.endereco, {this.agendado = false, this.economica = false, this.inicio});
+
+  bool get saiu => p.status == 'saiu_para_entrega';
+  bool get temPonto => p.lat != null && p.lon != null;
+
+  /// Econômica: a previsão guarda só o dia (a hora repete a do pedido), então não vale como prazo de hora.
+  DateTime? get prazo => economica ? null : p.prometidoAte;
+
+  /// Entra na rota sem precisar marcar: já saiu, ou é pra agora (agendado/econômica só perto da hora).
+  bool get praAgora {
+    if (saiu) return true;
+    if (economica) return false;
+    return !agendado || prazo == null || prazo!.isBefore(DateTime.now().add(const Duration(hours: 3)));
+  }
+
+  /// null = não é entrega da loja. Mesma regra de `Venda.temEntrega`; entrega feita pela plataforma fica fora.
+  static _EntregaLoja? de(Map<String, dynamic> r) {
+    final meta = r['metadata'] as Map? ?? const {};
+    final bruto = r['mp'];
+    final mp = (bruto is List ? (bruto.isEmpty ? null : bruto.first) : bruto) as Map?;
+    final selecionada = '${meta['entregaSelecionada'] ?? ''}';
+    final plataforma = r['canal_venda'] == 'ifood' || r['canal_venda'] == '99food';
+    final entrega = plataforma && r['tipo_entrega_marketplace'] != null
+        ? r['tipo_entrega_marketplace'] == 'DELIVERY' && (mp?['entregador_tipo'] ?? 'MERCHANT') == 'MERCHANT'
+        : ((r['valor_entrega'] as num?) ?? 0) > 0 || (selecionada.isNotEmpty && selecionada != 'Retirada na Loja');
+    if (!entrega) return null;
+    final c = r['cliente'] as Map? ?? const {};
+    String t(String k) => '${c[k] ?? ''}'.trim();
+    return _EntregaLoja(
+      _PedidoRota.de(r),
+      [
+        if (t('endereco').isNotEmpty) t('numero').isEmpty ? t('endereco') : '${t('endereco')}, ${t('numero')}',
+        if (t('complemento').isNotEmpty) t('complemento'),
+        if (t('bairro').isNotEmpty) t('bairro'),
+      ].join(' · '),
+      agendado: '${meta['agendado']}' == 'true' || mp?['agendado'] == true,
+      economica: meta['modalidadeEntrega'] == 'economica',
+      inicio: _Rota._dt(r['previsao_entrega_inicio']) ?? _Rota._dt(mp?['entrega_prevista_inicio']),
+    );
+  }
+}
+
 class _Acerto {
   final String nome;
   int rotas = 0;
@@ -217,6 +276,11 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
   List<_PedidoRota> _reclamacoes = [];
   List<_Acerto> _acertos = [];
   List<_RotaLoja> _rotasLoja = [];
+  List<_EntregaLoja> _entregas = [];
+  OrdemEntregas _ordem = const OrdemEntregas([], 0, {});
+  final Map<String, bool> _marcadas = {}; // o que foi marcado/desmarcado à mão na rota
+  double _fatorRota = 1.55, _minPorKm = 2.5, _minPorParada = 3;
+  bool _erroCarga = false;
   List<({String id, String nome, bool disponivel, double? lat, double? lon, DateTime? em})> _motoboys = [];
   bool _ligado = false;
   DateTime? _pausadoAte;
@@ -231,6 +295,41 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
 
   bool get _demo => widget.demo != null;
   SupabaseClient get _db => Supabase.instance.client;
+
+  /// Ninguém pra receber oferta (desligada ou sem motoboy cadastrado): a loja entrega tudo.
+  bool get _modoLoja => !_ligado || _motoboys.isEmpty;
+
+  bool _comMotoboy(_Rota r) => r.status == 'aceita' || r.status == 'em_andamento';
+
+  /// No modo loja, rota que ninguém vai aceitar não conta: os pedidos dela aparecem em "Entregas da loja".
+  List<_Rota> get _rotasVisiveis => _modoLoja ? _rotas.where(_comMotoboy).toList() : _rotas;
+
+  bool _naRota(_EntregaLoja e) => e.temPonto && (_marcadas[e.p.id] ?? e.praAgora);
+
+  void _recalcularOrdem() {
+    final loja = _loja;
+    _ordem = loja == null
+        ? const OrdemEntregas([], 0, {})
+        : melhorOrdemEntregas(
+            lojaLat: loja.latitude,
+            lojaLon: loja.longitude,
+            paradas: [for (final e in _entregas.where(_naRota)) ParadaEntrega(e.p.id, e.p.lat!, e.p.lon!, prazo: e.prazo)],
+            saida: DateTime.now(),
+            fatorRota: _fatorRota,
+            minPorKm: _minPorKm,
+            minPorParada: _minPorParada,
+          );
+    // na rota, pela ordem; depois as que ficaram de fora
+    int pos(_EntregaLoja e) {
+      final i = _ordem.ids.indexOf(e.p.id);
+      return i < 0 ? 999 : i;
+    }
+
+    _entregas.sort((a, b) {
+      final c = pos(a).compareTo(pos(b));
+      return c != 0 ? c : a.p.numero.compareTo(b.p.numero);
+    });
+  }
 
   @override
   void initState() {
@@ -258,11 +357,15 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
 
   Future<void> _carregar() async {
     if (_demo) return;
+    final empresaId = context.read<AuthProvider>().empresaId;
     try {
-      final cfg = await _db.from('entrega_oferta_config').select('ativo, pausado_ate, chuva_valor, chuva_ate, empresa_id').maybeSingle();
+      final cfg = await _db
+          .from('entrega_oferta_config')
+          .select('ativo, pausado_ate, chuva_valor, chuva_ate, fator_rota, min_por_km, min_por_parada')
+          .maybeSingle();
       Map<String, dynamic>? loja;
-      if (_loja == null && cfg?['empresa_id'] != null) {
-        loja = await _db.from('empresas').select('latitude, longitude').eq('id', cfg!['empresa_id'] as String).maybeSingle();
+      if (_loja == null && empresaId != null) {
+        loja = await _db.from('empresas').select('latitude, longitude').eq('id', empresaId).maybeSingle();
       }
       final hoje = DateFormat('yyyy-MM-dd').format(DateTime.now());
       final desde12h = DateTime.now().subtract(const Duration(hours: 12)).toUtc().toIso8601String();
@@ -294,7 +397,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
             .isFilter('contestacao_resolvida_em', null),
         _db
             .from('rotas_entrega')
-            .select('id, status, entregador:entregadores(nome), rota_pedidos(pedido:pedidos(status, cliente:clientes(latitude, longitude)))')
+            .select('id, status, entregador:entregadores(nome), rota_pedidos(pedido_id, pedido:pedidos(status, cliente:clientes(latitude, longitude)))')
             .eq('origem', 'manual')
             .eq('data_rota', hoje)
             .neq('status', 'concluida'),
@@ -306,6 +409,15 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
             .eq('status', 'concluida')
             .isFilter('acertado_em', null)
             .not('entregador_id', 'is', null),
+        _db
+            .from('pedidos')
+            .select('id, numero_sequencial, status, canal_venda, tipo_entrega_marketplace, valor_entrega, metadata, tipo_pagamento, '
+                'status_pagamento, previsao_entrega_inicio, previsao_entrega_fim, '
+                'mp:marketplace_pedidos(entrega_prevista_inicio, entrega_prevista_fim, agendado, entregador_tipo), '
+                'cliente:clientes(nome, bairro, endereco, numero, complemento, latitude, longitude)')
+            .inFilter('status', ['pendente', 'preparando', 'pronto', 'saiu_para_entrega'])
+            .isFilter('deleted_at', null)
+            .order('created_at'),
       ]);
       if (!mounted) return;
       _aplicar({
@@ -320,10 +432,16 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
         'rotas_loja': res[6],
         'motoboys': res[7],
         'acerto': res[8],
+        'entregas': res[9],
       });
     } catch (e) {
       debugPrint('Erro ao carregar o painel de entregas: $e');
-      if (mounted) setState(() => _carregando = false);
+      if (mounted) {
+        setState(() {
+          _carregando = false;
+          _erroCarga = true;
+        });
+      }
     }
   }
 
@@ -374,6 +492,23 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
             em: _Rota._dt(m['pos_em']),
           ),
       ];
+      _fatorRota = (cfg?['fator_rota'] as num?)?.toDouble() ?? 1.55;
+      _minPorKm = (cfg?['min_por_km'] as num?)?.toDouble() ?? 2.5;
+      _minPorParada = (cfg?['min_por_parada'] as num?)?.toDouble() ?? 3;
+      // pedido que já aparece numa rota (motoboy, oferta em andamento ou rota da loja montada) não repete
+      final emRota = {
+        for (final r in _rotasVisiveis)
+          for (final p in r.pedidos) p.id,
+        for (final r in (d['rotas_loja'] as List? ?? const []))
+          for (final rp in (r['rota_pedidos'] as List? ?? const [])) rp['pedido_id'],
+      };
+      _entregas = [
+        for (final r in (d['entregas'] as List? ?? const []))
+          if (!emRota.contains(r['id']))
+            if (_EntregaLoja.de(Map<String, dynamic>.from(r as Map)) case final e?) e,
+      ];
+      _recalcularOrdem();
+      _erroCarga = false;
       _carregando = false;
     });
   }
@@ -745,7 +880,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
       children: [
         Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text('${data[0].toUpperCase()}${data.substring(1)}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-          Text('Motoboys por oferta e rotas da loja', style: TextStyle(fontSize: 13, color: _suave)),
+          Text(_modoLoja ? 'A loja está entregando' : 'Motoboys por oferta e rotas da loja', style: TextStyle(fontSize: 13, color: _suave)),
         ]),
         Wrap(spacing: 10, runSpacing: 10, children: [
           OutlinedButton(
@@ -771,11 +906,13 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
                       ? 'Ofertas desligadas'
                       : pausado
                           ? 'Pausadas até ${_hora(_pausadoAte!)}'
-                          : 'Ofertas ligadas',
+                          : _motoboys.isEmpty
+                              ? 'Ofertas ligadas · sem motoboy'
+                              : 'Ofertas ligadas',
                   style: const TextStyle(fontWeight: FontWeight.w700)),
             ]),
           ),
-          OutlinedButton.icon(
+          if (!_modoLoja) OutlinedButton.icon(
             onPressed: _ocupado == null ? (_chovendo ? _desligarChuva : _ligarChuva) : null,
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(0, 44),
@@ -804,7 +941,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
   }
 
   Widget _faixaChuva() {
-    if (!_chovendo) return const SizedBox.shrink();
+    if (!_chovendo || _modoLoja) return const SizedBox.shrink();
     return Container(
       margin: const EdgeInsets.only(top: 16),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -910,7 +1047,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
     final semGps = <_Rota>[];
     if (loja != null) {
       pontos.add(loja);
-      for (final r in _rotas) {
+      for (final r in _rotasVisiveis) {
         final cor = _corLinha(r);
         final trecho = <ll.LatLng>[loja];
         var n = 0;
@@ -1035,6 +1172,43 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
         }
         if (trecho.length > 1) linhas.add(osm.Polyline(points: trecho, color: const Color(0xFF52525B), strokeWidth: 3));
       }
+      final naOrdem = <ll.LatLng>[loja];
+      for (final e in _entregas.where((e) => e.temPonto)) {
+        final pt = ll.LatLng(e.p.lat!, e.p.lon!);
+        final n = _ordem.ids.indexOf(e.p.id) + 1;
+        final cor = n == 0 ? const Color(0xFF71717A) : _corEntrega(e);
+        pontos.add(pt);
+        if (n > 0) naOrdem.add(pt);
+        marcas.add(osm.Marker(
+          point: pt,
+          width: 40,
+          height: 40,
+          child: Tooltip(
+            message: '#${e.p.numero} ${e.p.cliente}${e.p.bairro.isEmpty ? '' : ' · ${e.p.bairro}'}',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _verEntrega(e),
+              child: Center(
+                child: Container(
+                  width: n == 0 ? 20 : 32,
+                  height: n == 0 ? 20 : 32,
+                  decoration: BoxDecoration(
+                      color: cor,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
+                      boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)]),
+                  alignment: Alignment.center,
+                  child: n == 0 ? null : Text('$n', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
+                ),
+              ),
+            ),
+          ),
+        ));
+      }
+      if (naOrdem.length > 2) {
+        linhas.add(osm.Polyline(
+            points: naOrdem, color: const Color(0xFF1D4ED8).withValues(alpha: 0.55), strokeWidth: 3, pattern: osm.StrokePattern.dashed(segments: const [8, 6])));
+      }
       marcas.insert(
           0,
           osm.Marker(
@@ -1072,11 +1246,19 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
               const Text('Mapa agora', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               Wrap(spacing: 14, runSpacing: 4, children: [
                 legenda(const Color(0xFF1E1E24), 'Loja', ponto: true),
-                legenda(_cores.primary, 'Motoboy em rota', ponto: true),
-                legenda(const Color(0xFF15803D), 'Motoboy livre', ponto: true),
-                legenda(const Color(0xFF1D4ED8), 'em rota'),
-                legenda(const Color(0xFF15803D), 'indo/na loja'),
-                legenda(const Color(0xFFB45309), 'esperando aceite'),
+                if (_entregas.isNotEmpty) ...[
+                  legenda(_corNaRua, 'saiu pra entrega', ponto: true),
+                  legenda(_corNaLoja, 'ainda na loja', ponto: true),
+                  if (_entregas.any(_atrasada)) legenda(_corAtrasada, 'atrasada', ponto: true),
+                  if (_entregas.any((e) => e.temPonto && !_naRota(e))) legenda(const Color(0xFF71717A), 'fora da rota', ponto: true),
+                ],
+                if (!_modoLoja || _rotasVisiveis.isNotEmpty) ...[
+                  legenda(_cores.primary, 'Motoboy em rota', ponto: true),
+                  legenda(const Color(0xFF15803D), 'Motoboy livre', ponto: true),
+                  legenda(const Color(0xFF1D4ED8), 'em rota'),
+                  legenda(const Color(0xFF15803D), 'indo/na loja'),
+                  legenda(const Color(0xFFB45309), 'esperando aceite'),
+                ],
                 if (_rotasLoja.isNotEmpty) legenda(const Color(0xFF52525B), 'rota da loja'),
               ]),
             ],
@@ -1088,7 +1270,9 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
           child: loja == null
               ? Center(child: Text('Cadastre a localização da loja pra ver o mapa.', style: TextStyle(color: _suave)))
               : osm.FlutterMap(
-                  key: ValueKey('mapa${_rotas.length}${_rotas.map((r) => r.pedidos.length).join()}'),
+                  // muda quando entra/sai entrega: reenquadra o mapa (não a cada atualização, pra não perder o zoom)
+                  key: ValueKey('mapa${_rotasVisiveis.map((r) => '${r.id}${r.pedidos.length}').join()}'
+                      '${(_entregas.map((e) => e.p.id).toList()..sort()).join()}'),
                   options: osm.MapOptions(
                     initialCenter: loja,
                     initialZoom: 13,
@@ -1108,12 +1292,192 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
           child: Text(
             semGps.isEmpty
-                ? 'Linha cheia = rota com motoboy · tracejada = esperando aceite. O motoboy aparece quando está com o Kitsune aberto.'
+                ? _modoLoja
+                    ? 'Os números são a melhor ordem; a linha só liga as paradas (o caminho de rua abre no Google Maps). Toque num número pra ver a entrega.'
+                    : 'Linha cheia = rota com motoboy · tracejada = esperando aceite. O motoboy aparece quando está com o Kitsune aberto.'
                 : 'Sem GPS agora: ${semGps.map((r) => r.motoboy ?? 'motoboy').join(', ')}'
                     '${semGps.any((r) => r.gpsFalha != null) ? ' (localização desligada ou bloqueada no celular)' : ' (Kitsune fechado ou sem sinal)'}.',
             style: TextStyle(fontSize: 12, color: semGps.isEmpty ? _suave : _tomProblema.texto),
           ),
         ),
+      ]),
+    );
+  }
+
+  // ── Entregas da loja ─────────────────────────────────────────────────────────────────────────────
+  static const _corNaRua = Color(0xFF1D4ED8);
+  static const _corNaLoja = Color(0xFFB45309);
+  static const _corAtrasada = Color(0xFFB91C1C);
+
+  bool _atrasada(_EntregaLoja e) => e.prazo != null && e.prazo!.isBefore(DateTime.now());
+  Color _corEntrega(_EntregaLoja e) => _atrasada(e) ? _corAtrasada : (e.saiu ? _corNaRua : _corNaLoja);
+
+  String _situacao(_EntregaLoja e) => switch (e.p.status) {
+        'saiu_para_entrega' => 'saiu pra entrega',
+        'pronto' => 'pronto na loja',
+        'preparando' => 'preparando',
+        _ => 'novo',
+      };
+
+  /// Prazo em texto e se é problema (atrasada ou vai atrasar nessa ordem).
+  (String, bool) _prazoTexto(_EntregaLoja e) {
+    final fim = e.p.prometidoAte;
+    if (fim == null) return ('sem prazo', false);
+    final agora = DateTime.now();
+    if (e.economica) return ('econômica · até ${DateFormat('dd/MM').format(fim)}', false);
+    final hora = DateUtils.isSameDay(fim, agora) ? _hora(fim) : DateFormat('dd/MM HH:mm').format(fim);
+    if (_atrasada(e)) {
+      final min = agora.difference(fim).inMinutes;
+      return (min < 60 ? 'atrasada $min min (era até $hora)' : 'atrasada (era até $hora)', true);
+    }
+    final chega = _ordem.chegadas[e.p.id];
+    if (chega != null && chega.isAfter(fim)) return ('até $hora · risco de atrasar', true);
+    return (e.agendado && e.inicio != null ? 'agendada ${_hora(e.inicio!)} às $hora' : 'até $hora', false);
+  }
+
+  Future<void> _abrirLink(Uri uri) async {
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
+    if (!ok && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não deu pra abrir o Google Maps.')));
+  }
+
+  Future<void> _abrirPedido(_EntregaLoja e) async {
+    if (_demo) return;
+    try {
+      final venda = await VendaRepository().buscarPorId(e.p.id);
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => VendaDetalhesScreen(venda: venda)));
+      if (mounted) await _carregar();
+    } catch (err) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não deu pra abrir o pedido: $err')));
+    }
+  }
+
+  void _verEntrega(_EntregaLoja e) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('#${e.p.numero} · ${e.p.cliente}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(e.endereco.isEmpty ? 'Sem endereço no cadastro' : e.endereco),
+            const SizedBox(height: 4),
+            Text('${_situacao(e)} · ${_prazoTexto(e).$1}${_cobranca(e)}', style: TextStyle(color: _suave)),
+            const SizedBox(height: 16),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if (e.temPonto)
+                _botao('Ir até lá', () {
+                  Navigator.pop(ctx);
+                  _abrirLink(linksGoogleMaps([(lat: e.p.lat!, lon: e.p.lon!)]).first);
+                }, principal: true, icone: Icons.navigation_outlined),
+              _botao('Abrir pedido', () {
+                Navigator.pop(ctx);
+                _abrirPedido(e);
+              }, icone: Icons.receipt_long_outlined),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  String _cobranca(_EntregaLoja e) => '${e.p.cobraCartao ? ' · 💳 maquininha' : ''}${e.p.cobraDinheiro ? ' · 💵 dinheiro' : ''}';
+
+  Widget _linhaEntrega(_EntregaLoja e) {
+    final n = _ordem.ids.indexOf(e.p.id) + 1;
+    final (prazo, problema) = _prazoTexto(e);
+    return InkWell(
+      onTap: () => _verEntrega(e),
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(color: n == 0 ? const Color(0xFF71717A) : _corEntrega(e), shape: BoxShape.circle),
+            alignment: Alignment.center,
+            child: Text(n == 0 ? '–' : '$n', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('#${e.p.numero} ${e.p.cliente}${e.p.bairro.isEmpty ? '' : ' · ${e.p.bairro}'}',
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              Text.rich(TextSpan(style: TextStyle(fontSize: 13, color: _suave), children: [
+                TextSpan(text: '${_situacao(e)} · '),
+                TextSpan(text: prazo, style: problema ? TextStyle(color: _tomProblema.texto, fontWeight: FontWeight.w700) : null),
+                TextSpan(text: _cobranca(e)),
+              ])),
+              if (!e.temPonto)
+                Text('Sem ponto no mapa: edite o cliente e toque em "Mapa"',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _tomProblema.texto)),
+            ]),
+          ),
+          if (e.temPonto)
+            Tooltip(
+              message: n == 0 ? 'Colocar na rota' : 'Tirar da rota',
+              child: Checkbox(
+                value: n > 0,
+                onChanged: (v) => setState(() {
+                  _marcadas[e.p.id] = v ?? false;
+                  _recalcularOrdem();
+                }),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  void _marcar(bool Function(_EntregaLoja) quais) => setState(() {
+        for (final e in _entregas) {
+          _marcadas[e.p.id] = quais(e);
+        }
+        _recalcularOrdem();
+      });
+
+  Widget _entregasDaLoja() {
+    final naRota = _entregas.where(_naRota).toList();
+    final naRua = _entregas.where((e) => e.saiu).length;
+    final links = linksGoogleMaps([for (final e in naRota) (lat: e.p.lat!, lon: e.p.lon!)]);
+    return _caixa(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _tituloSecao('Entregas da loja · ${_entregas.length}',
+            sub: _entregas.isEmpty
+                ? null
+                : [
+                    '$naRua na rua',
+                    '${_entregas.length - naRua} na loja',
+                    if (naRota.isNotEmpty) '~${_ordem.km.round()} km ida e volta',
+                  ].join(' · ')),
+        if (_entregas.isEmpty) Text('Nenhuma entrega em andamento.', style: TextStyle(color: _suave)),
+        // pedido novo entrou com a loja já na rua: separa o que está na moto do que ficou
+        if (naRua > 0 && naRua < _entregas.length)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
+              _botao('Rota só com as que saíram', () => _marcar((e) => e.saiu)),
+              _botao('Rota com todas', () => _marcar((e) => true)),
+            ]),
+          ),
+        for (final e in _entregas) _linhaEntrega(e),
+        if (links.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final (i, l) in links.indexed)
+              _botao(
+                  links.length == 1
+                      ? 'Abrir a rota no Google Maps'
+                      : i * 4 + 1 == naRota.length
+                          ? 'Maps: parada ${naRota.length}'
+                          : 'Maps: paradas ${i * 4 + 1} a ${(i * 4 + 4).clamp(1, naRota.length)}',
+                  () => _abrirLink(l),
+                  principal: i == 0,
+                  icone: Icons.navigation_outlined),
+          ]),
+        ],
       ]),
     );
   }
@@ -1189,7 +1553,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
             ));
       }
     }
-    for (final r in _rotas.where((r) => r.status == 'sem_entregador')) {
+    for (final r in _rotasVisiveis.where((r) => r.status == 'sem_entregador')) {
       itens.add((u) => _item(
             'Ninguém aceitou: ${r.bairros} · ${r.pedidos.length} entrega${r.pedidos.length == 1 ? '' : 's'}',
             [
@@ -1201,7 +1565,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
             ultimo: u,
           ));
     }
-    for (final r in _rotas.where((r) => r.status == 'ofertada' && r.erroRota != null)) {
+    for (final r in _rotasVisiveis.where((r) => r.status == 'ofertada' && r.erroRota != null)) {
       itens.add((u) => _item('Não consegui calcular a rota: ${r.bairros}', 'Confira o endereço do cliente (${r.erroRota}).',
           [_botao('Eu entrego', () => _cancelarRota(r))], ultimo: u));
     }
@@ -1232,12 +1596,13 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
                 _botao('Recebi de volta', () => _rpc('dev${p.id}', 'entrega_oferta_confirmar_devolucao', {'p_pedido_id': p.id},
                     ok: 'Devolução do pedido #${p.numero} confirmada.')),
               _botao('Reentregar', () => _rpc('re${p.id}', 'entrega_oferta_reentregar', {'p_pedido_id': p.id},
-                  ok: 'Pedido #${p.numero} voltou pra oferta.')),
+                  ok: _modoLoja ? 'Pedido #${p.numero} voltou pras entregas da loja.' : 'Pedido #${p.numero} voltou pra oferta.')),
             ],
             ultimo: u,
           ));
     }
-    for (final (p, motivo) in _fora) {
+    // no modo loja todo pedido é da loja: já está em "Entregas da loja"
+    for (final (p, motivo) in _modoLoja ? const <(_PedidoRota, String)>[] : _fora) {
       itens.add((u) => _item('#${p.numero} ${_motivoFora(motivo)}', '${p.cliente}${p.bairro.isEmpty ? '' : ' · ${p.bairro}'}', [
             _botao('Mandar mesmo assim', () => _rpc('f${p.id}', 'entrega_oferta_forcar', {'p_pedido_id': p.id}, ok: 'Pedido #${p.numero} vai pra oferta.')),
             _botao('Juntar numa rota', () => _juntar(p)),
@@ -1447,7 +1812,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
   }
 
   Widget _secaoRotas() {
-    final abertas = _rotas.where((r) => r.status == 'aceita' || r.status == 'em_andamento' || (r.status == 'ofertada' && r.ofertaSaiu)).toList();
+    final abertas = _rotasVisiveis.where((r) => r.status == 'aceita' || r.status == 'em_andamento' || (r.status == 'ofertada' && r.ofertaSaiu)).toList();
     final nAbertas = abertas.length + _rotasLoja.length;
     final lista = _verConcluidas ? _concluidas.reversed.toList() : abertas;
     Widget filtro(String t, bool sel, VoidCallback onTap) => Padding(
@@ -1492,7 +1857,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
   }
 
   Widget? _juntando() {
-    final js = _rotas.where((r) => r.status == 'ofertada' && !r.ofertaSaiu && r.erroRota == null).toList();
+    final js = _rotasVisiveis.where((r) => r.status == 'ofertada' && !r.ofertaSaiu && r.erroRota == null).toList();
     if (js.isEmpty) return null;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _tituloSecao('Juntando pedidos', sub: 'a rota espera até ~30 min antes de sair pra pegar mais pedidos no caminho'),
@@ -1584,21 +1949,32 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
                   _cabecalho(),
                   _faixaChuva(),
                   const SizedBox(height: 16),
-                  _resumoDoDia(largo),
-                  const SizedBox(height: 12),
-                  _linhaMotoboys(),
-                  const SizedBox(height: 20),
+                  if (_erroCarga) ...[
+                    Text('Não deu pra atualizar agora. Tentando de novo sozinho; puxe a tela pra baixo pra tentar já.',
+                        style: TextStyle(fontWeight: FontWeight.w700, color: _tomProblema.texto)),
+                    const SizedBox(height: 12),
+                  ],
+                  if (!_modoLoja) ...[
+                    _resumoDoDia(largo),
+                    const SizedBox(height: 12),
+                    _linhaMotoboys(),
+                    const SizedBox(height: 20),
+                  ],
                 ];
+                final verEntregas = _modoLoja || _entregas.isNotEmpty;
+                final verRotas = !_modoLoja || _rotasVisiveis.isNotEmpty || _rotasLoja.isNotEmpty || _concluidas.isNotEmpty;
+                final verAcerto = !_modoLoja || _acertos.isNotEmpty;
                 if (!largo) {
                   return ListView(padding: const EdgeInsets.all(16), children: [
                     ...topo,
                     if (precisa != null) ...[precisa, const SizedBox(height: 16)],
-                    _mapa(280),
+                    _mapa(_modoLoja ? 340 : 280),
                     const SizedBox(height: 20),
-                    _secaoRotas(),
+                    if (verEntregas) ...[_entregasDaLoja(), const SizedBox(height: 20)],
+                    if (verRotas) _secaoRotas(),
                     if (juntando != null) ...[const SizedBox(height: 8), juntando],
                     const SizedBox(height: 8),
-                    _acerto(),
+                    if (verAcerto) _acerto(),
                   ]);
                 }
                 return ListView(padding: const EdgeInsets.fromLTRB(32, 24, 32, 48), children: [
@@ -1611,7 +1987,7 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
                           Expanded(
                             flex: 11,
                             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                              _mapa(440),
+                              _mapa(_modoLoja ? 560 : 440),
                               const SizedBox(height: 20),
                               if (juntando != null) juntando,
                             ]),
@@ -1621,12 +1997,13 @@ class _PainelEntregasScreenState extends State<PainelEntregasScreen> {
                             flex: 9,
                             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                               if (precisa != null) ...[precisa, const SizedBox(height: 20)],
-                              _secaoRotas(),
+                              if (verEntregas) ...[_entregasDaLoja(), const SizedBox(height: 20)],
+                              if (verRotas) _secaoRotas(),
                             ]),
                           ),
                         ]),
                         const SizedBox(height: 20),
-                        _acerto(),
+                        if (verAcerto) _acerto(),
                       ]),
                     ),
                   ),

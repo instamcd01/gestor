@@ -97,6 +97,45 @@ Map<String, dynamic> demo() => {
       ],
     };
 
+/// ?modo=loja: ofertas sem motoboy, a loja entrega tudo (inclusive o que já saiu)
+Map<String, dynamic> demoLoja() {
+  Map<String, dynamic> e(String id, int n, String nome, String bairro, String status, double lat, double lon, Duration prazo,
+          {String? pag, Map<String, dynamic> meta = const {}}) =>
+      {
+        ..._ped(id, n, nome, bairro, status, lat, lon, prometido: prazo),
+        'canal_venda': 'site_proprio',
+        'valor_entrega': 6,
+        'tipo_pagamento': pag,
+        'metadata': {'entregaSelecionada': 'Entrega', ...meta},
+      };
+  return {
+    'cfg': {'ativo': true, 'fator_rota': 1.55, 'min_por_km': 2.5, 'min_por_parada': 3},
+    'loja': {'latitude': -22.8757171, 'longitude': -43.5714203},
+    // rota que ninguém vai aceitar: não pode esconder o pedido e5
+    'rotas': [
+      {
+        'id': 'r9', 'status': 'sem_entregador', 'valor_entregador': 12.0, 'km_ida': 6.9, 'google_ok': true,
+        'ofertada_em': _t(const Duration(minutes: -28)), 'prazo_saida': _t(const Duration(minutes: -5)),
+        'rota_pedidos': [_rp(1, _ped('e5', 11505, 'Sérgio', 'Senador Vasconcelos', 'preparando', -22.8920, -43.5130))],
+      },
+    ],
+    'entregas': [
+      e('e1', 11501, 'Ana', 'Inhoaíba', 'saiu_para_entrega', -22.8995, -43.5960, const Duration(minutes: 25), pag: 'Dinheiro'),
+      e('e2', 11502, 'Bruno', 'Cosmos', 'saiu_para_entrega', -22.9165, -43.6136, const Duration(minutes: -6)),
+      e('e3', 11503, 'Paula', 'Rio da Prata', 'pronto', -22.8880, -43.5440, const Duration(minutes: 50), pag: 'Cartão de crédito'),
+      e('e4', 11504, 'Juliana', 'Mendanha', 'preparando', -22.8580, -43.5500, const Duration(minutes: 70)),
+      e('e5', 11505, 'Sérgio', 'Senador Vasconcelos', 'preparando', -22.8920, -43.5130, const Duration(minutes: 80)),
+      e('e6', 11506, 'Rita', 'Santíssimo', 'pendente', -22.8780, -43.5150, const Duration(days: 2), meta: const {'modalidadeEntrega': 'economica'}),
+      {
+        ...e('e7', 11507, 'Caio', 'Campo Grande', 'pronto', 0, 0, const Duration(minutes: 40)),
+        'cliente': {'nome': 'Caio', 'bairro': 'Campo Grande'},
+      },
+      {...e('e8', 11508, 'Retirada', 'Não pode aparecer', 'pronto', -22.88, -43.57, const Duration(minutes: 40)),
+        'valor_entrega': 0, 'metadata': {'entregaSelecionada': 'Retirada na Loja'}},
+    ],
+  };
+}
+
 void main() {
   final cor = Uri.base.queryParameters['cor'];
   final primaria = cor == null ? const Color(0xFFE84C1C) : Color(int.parse('FF$cor', radix: 16));
@@ -104,6 +143,6 @@ void main() {
     debugShowCheckedModeBanner: false,
     theme: AppTheme.build(
         corPrimaria: primaria, corSecundaria: primaria, brightness: Brightness.light, corTopo: const Color(0xFF1E1E24)),
-    home: PainelEntregasScreen(demo: demo()),
+    home: PainelEntregasScreen(demo: Uri.base.queryParameters['modo'] == 'loja' ? demoLoja() : demo()),
   ));
 }
