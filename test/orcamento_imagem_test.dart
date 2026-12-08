@@ -46,9 +46,10 @@ void main() {
     expect(_temTexto(tester, 'R\$ 47,63'), isTrue);
   });
 
-  testWidgets('longe do mínimo não mostra a meta', (tester) async {
+  testWidgets('longe do mínimo também mostra a meta (regra de 24/11)', (tester) async {
     await _montar(tester, _orcamento([_item(40)], entrega: 29.9, cheia: 29.9, minimo: 250));
-    expect(_temTexto(tester, 'Faltam'), isFalse);
+    expect(_temTexto(tester, 'Faltam'), isTrue);
+    expect(_temTexto(tester, 'R\$ 210,00'), isTrue);
   });
 
   testWidgets('frete grátis corta a entrega e soma na economia', (tester) async {

@@ -5,6 +5,7 @@ import 'package:gestor/models/cliente.dart';
 import 'package:gestor/models/produto.dart';
 import 'package:gestor/providers/auth_provider.dart';
 import 'package:gestor/providers/carrinho_provider.dart';
+import 'package:gestor/providers/cliente_provider.dart';
 import 'package:gestor/providers/kit_produto_provider.dart';
 import 'package:gestor/providers/metodos_pagamento_provider.dart';
 import 'package:gestor/providers/produto_provider.dart';
@@ -50,6 +51,7 @@ Future<CarrinhoProvider> _montar(WidgetTester tester) async {
     providers: [
       ChangeNotifierProvider<CarrinhoProvider>.value(value: carrinho),
       ChangeNotifierProvider(create: (_) => AuthProvider()),
+      ChangeNotifierProvider(create: (_) => ClientProvider()),
       ChangeNotifierProvider(create: (_) => ProdutoProvider()..definirProdutosParaTeste([_produto()])),
       ChangeNotifierProvider(create: (_) => KitProdutoProvider()),
       ChangeNotifierProvider(create: (_) => MetodosPagamentoProvider()),
