@@ -9,6 +9,7 @@ import '../repositories/datas_especiais_repository.dart';
 import '../repositories/social_repository.dart';
 import '../widgets/aviso_banner.dart';
 import '../widgets/estado_erro_lista.dart';
+import '../widgets/imagens_post_social.dart';
 import 'completar_semana_screen.dart';
 import 'post_social_detalhe.dart';
 import 'post_social_novo_screen.dart';
@@ -593,7 +594,7 @@ class _AprovarPostsScreenState extends State<_AprovarPostsScreen> {
                       child: p.video || p.midiaUrl == null
                           ? ColoredBox(
                               color: cores.surfaceContainerHighest, child: const Icon(Icons.play_arrow, size: 40))
-                          : CachedNetworkImage(imageUrl: p.midiaUrl!, fit: BoxFit.contain),
+                          : ImagensPostSocial(p.imagens),
                     ),
                   ),
                   Positioned(

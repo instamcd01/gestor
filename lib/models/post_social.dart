@@ -29,6 +29,9 @@ class PostSocial {
   final String titulo;
   final String? legenda;
   final String midiaTipo;
+
+  /// Carrossel do feed: as imagens depois da capa.
+  final List<String> midiasExtra;
   final DateTime? quando;
   final List<PostCanal> canais;
 
@@ -38,6 +41,7 @@ class PostSocial {
     required this.canais,
     this.legenda,
     this.midiaTipo = 'imagem',
+    this.midiasExtra = const [],
     this.quando,
   });
 
@@ -55,6 +59,7 @@ class PostSocial {
           titulo: (g.value.first['titulo'] ?? g.value.first['tema'] ?? 'Post') as String,
           legenda: g.value.map((l) => l['copy_texto'] as String?).firstWhere((t) => t != null, orElse: () => null),
           midiaTipo: g.value.first['midia_tipo'] as String? ?? 'imagem',
+          midiasExtra: [for (final l in g.value) ...?(l['midias_extra'] as List?)?.cast<String>()],
           quando: data(g.value.first['agendado_para']),
           canais: [
             for (final l in g.value)
@@ -75,6 +80,13 @@ class PostSocial {
 
   bool get video => midiaTipo == 'video';
   String? get midiaUrl => canais.map((c) => c.midiaUrl).firstWhere((u) => u != null, orElse: () => null);
+  /// Todas as imagens, na ordem em que saem (a do carrossel começa pela capa do feed).
+  List<String> get imagens {
+    if (midiasExtra.isEmpty) return [if (midiaUrl != null) midiaUrl!];
+    final capa = canais.where((c) => c.canal == CanalSocial.feed).firstOrNull?.midiaUrl;
+    return [if (capa != null) capa, ...midiasExtra];
+  }
+
   bool get pendente => _algum('pendente_aprovacao');
   bool get comErro => _algum('erro');
   bool get esperandoStatus => _algum('avisado');

@@ -1,6 +1,5 @@
 import 'dart:io' show Platform;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/post_social.dart';
 import '../repositories/social_repository.dart';
 import '../widgets/aviso_banner.dart';
+import '../widgets/imagens_post_social.dart';
 import 'redes_sociais_screen.dart' show diaCurto, horaCurta;
 
 /// Dia e hora, nunca no passado.
@@ -56,8 +56,8 @@ class _PostSocialDialogState extends State<_PostSocialDialog> {
 
   PostSocial get p => widget.post;
 
-  /// Mídia do status, se tiver; senão a primeira.
-  String? get _url => p.canalStatus?.midiaUrl ?? p.midiaUrl;
+  /// Mídia do status, se tiver; senão a primeira. No carrossel, a que está na tela.
+  late String? _url = p.canalStatus?.midiaUrl ?? p.imagens.firstOrNull;
 
   @override
   void initState() {
@@ -71,11 +71,20 @@ class _PostSocialDialogState extends State<_PostSocialDialog> {
     if (url == null) return;
     try {
       final r = await http.get(Uri.parse(url));
-      if (mounted && r.statusCode == 200) setState(() => _arquivo = r.bodyBytes);
+      if (mounted && url == _url && r.statusCode == 200) setState(() => _arquivo = r.bodyBytes);
     } catch (e) {
       debugPrint('Erro ao baixar a mídia do post: $e');
       if (mounted) setState(() => _erro = 'Não consegui baixar a arte. Confira a internet e abra de novo.');
     }
+  }
+
+  void _trocarImagem(String url) {
+    setState(() {
+      _url = url;
+      _arquivo = null;
+      _erro = null;
+    });
+    _baixar();
   }
 
   Future<void> _fazer(Future<void> Function() acao, {bool fechar = true}) async {
@@ -141,7 +150,10 @@ class _PostSocialDialogState extends State<_PostSocialDialog> {
                           label: const Text('Ver o vídeo'),
                         ),
                       )
-                    : CachedNetworkImage(imageUrl: _url!, fit: BoxFit.contain),
+                    : ImagensPostSocial(
+                        p.midiasExtra.isEmpty ? [_url!] : p.imagens,
+                        onTrocar: _trocarImagem,
+                      ),
               ),
             const SizedBox(height: 12),
             Text('${diaCurto(p.quando!)} às ${horaCurta(p.quando!)} · ${p.situacao}', textAlign: TextAlign.center),
