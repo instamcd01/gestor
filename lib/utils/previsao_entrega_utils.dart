@@ -39,3 +39,26 @@ String formatarPrevisaoEntrega(Venda venda) {
       ? '${dia.format(fim)} de ${hora.format(inicio)} às ${hora.format(fim)}'
       : '${dia.format(inicio)} ${hora.format(inicio)} às ${dia.format(fim)} ${hora.format(fim)}';
 }
+
+/// Horário prometido, curto, pra Fila de Pedidos: "Entrega: 15:00 às 15:30",
+/// ou "Entrega até 15:30" quando só há o fim (iFood/99Food). O dia só aparece
+/// quando não é o de [agora]. Null pra retirada, pedido sem previsão e
+/// agendado com janela completa (a Fila já mostra a linha "Agendado").
+String? previsaoEntregaNaFila(Venda venda, DateTime agora) {
+  final fim = previsaoFim(venda);
+  if (fim == null || !venda.temEntrega) return null;
+  final inicio = previsaoInicio(venda);
+  if (ehAgendado(venda)) {
+    if (inicio != null) return null;
+  } else if (venda.modalidade == 'economica') {
+    // Só o dia vale na econômica (ver formatarPrevisaoEntrega).
+    return 'Entrega até ${DateFormat('dd/MM').format(fim)}';
+  }
+
+  bool mesmoDia(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+  final hora = DateFormat('HH:mm');
+  String formatar(DateTime d) => mesmoDia(d, agora) ? hora.format(d) : DateFormat('dd/MM HH:mm').format(d);
+
+  if (inicio == null || !inicio.isBefore(fim)) return 'Entrega até ${formatar(fim)}';
+  return 'Entrega: ${formatar(inicio)} às ${mesmoDia(inicio, fim) ? hora.format(fim) : formatar(fim)}';
+}

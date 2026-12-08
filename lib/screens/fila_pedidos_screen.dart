@@ -19,6 +19,7 @@ import '../utils/busca_utils.dart';
 import '../utils/canal_venda_utils.dart';
 import '../utils/mensagem_status_dialog.dart';
 import '../utils/mensagens_status_pedido.dart';
+import '../utils/previsao_entrega_utils.dart';
 import '../widgets/categoria_cliente_badge.dart';
 import '../widgets/estado_erro_lista.dart';
 import '../utils/app_destinos.dart';
@@ -273,16 +274,9 @@ class _FilaPedidosScreenState extends State<FilaPedidosScreen> {
       final zona = venda.entregaSelecionada;
       if (zona.isNotEmpty) chips.add(_chipInfo(context, Icons.map_outlined, zona));
 
-      if (venda.modalidade == 'economica') {
-        // previsaoEntregaFim aqui guarda a mesma hora-do-dia do pedido (só a
-        // DATA já pula dias fechados — ver `finalizar_pedido_site`), então
-        // mostrar a hora seria enganoso (mesmo problema já corrigido na
-        // página de confirmação do site). Mostra só a data.
-        final previsaoFim = venda.previsaoEntregaFim;
-        if (previsaoFim != null) {
-          chips.add(_chipInfo(context, Icons.schedule_outlined, 'Até ${DateFormat('dd/MM').format(previsaoFim)}'));
-        }
-      } else if (venda.modalidade == 'expressa') {
+      final previsao = previsaoEntregaNaFila(venda, DateTime.now());
+      if (previsao != null) chips.add(_chipInfo(context, Icons.schedule_outlined, previsao));
+      if (venda.modalidade == 'expressa') {
         // "Zona: X-Y min" só faz sentido pra pedido imediato — previsaoInicio/
         // Fim aí é "agora + faixa da zona", então a diferença até dataVenda dá
         // a faixa configurada de volta.
@@ -291,7 +285,7 @@ class _FilaPedidosScreenState extends State<FilaPedidosScreen> {
         if (previsaoInicio != null && previsaoFim != null) {
           final min = previsaoInicio.difference(venda.dataVenda).inMinutes;
           final max = previsaoFim.difference(venda.dataVenda).inMinutes;
-          chips.add(_chipInfo(context, Icons.schedule_outlined, 'Zona: $min-$max min'));
+          chips.add(_chipInfo(context, Icons.timelapse_outlined, 'Zona: $min-$max min'));
         }
       }
 
@@ -597,6 +591,12 @@ class _FilaPedidosScreenState extends State<FilaPedidosScreen> {
     ];
     final pagamento = _pagamentoCurto(venda);
     final agendado = _linhaAgendado(venda);
+    final previsao = venda.finalizada || venda.cancelada ? null : previsaoEntregaNaFila(venda, DateTime.now());
+    final corPrevisao = urgencia != _Urgencia.neutro
+        ? corUrgencia
+        : ifoodEstourado
+            ? _tom(Colors.red)
+            : colorScheme.onSurface;
 
     return Material(
       key: selecionado ? _chaveSelecionado : null,
@@ -690,6 +690,21 @@ class _FilaPedidosScreenState extends State<FilaPedidosScreen> {
               if (agendado != null) ...[
                 const SizedBox(height: 4),
                 agendado,
+              ],
+              if (previsao != null) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Icon(Icons.schedule_outlined, size: 14, color: corPrevisao),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(previsao,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: corPrevisao)),
+                    ),
+                  ],
+                ),
               ],
               if (urgencia != _Urgencia.neutro || ifoodEstourado) ...[
                 const SizedBox(height: 6),
@@ -927,9 +942,9 @@ class _FilaPedidosScreenState extends State<FilaPedidosScreen> {
         if (venda.entregaSelecionada.isNotEmpty) 'zona ${venda.entregaSelecionada}',
       ].join(' · ');
       entrega.add(_textoCartao(linhaModalidade));
-      if (venda.modalidade == 'economica' && venda.previsaoEntregaFim != null) {
-        entrega.add(_textoCartao('Até ${DateFormat('dd/MM').format(venda.previsaoEntregaFim!)}', apagado: true));
-      } else if (venda.modalidade == 'expressa' && venda.previsaoEntregaInicio != null && venda.previsaoEntregaFim != null) {
+      final previsao = previsaoEntregaNaFila(venda, DateTime.now());
+      if (previsao != null) entrega.add(_textoCartao(previsao));
+      if (venda.modalidade == 'expressa' && venda.previsaoEntregaInicio != null && venda.previsaoEntregaFim != null) {
         final min = venda.previsaoEntregaInicio!.difference(venda.dataVenda).inMinutes;
         final max = venda.previsaoEntregaFim!.difference(venda.dataVenda).inMinutes;
         entrega.add(_textoCartao('Prazo da zona: $min-$max min', apagado: true));
