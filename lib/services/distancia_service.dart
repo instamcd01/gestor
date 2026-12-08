@@ -176,7 +176,12 @@ class DistanciaService {
     // conseguir lê-la. A biblioteca Google Maps JavaScript (carregada em
     // web/index.html) não tem essa restrição, então usa ela via interop.
     if (kIsWeb) {
-      return maps_web.calcularRotaViaJs(origem: origem, destino: destino, aoFalhar: aoFalhar);
+      return maps_web
+          .calcularRotaViaJs(origem: origem, destino: destino, aoFalhar: aoFalhar)
+          .timeout(const Duration(seconds: 15), onTimeout: () {
+        aoFalhar?.call(FalhaRota.googleIndisponivel);
+        return null;
+      });
     }
 
     try {

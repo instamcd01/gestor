@@ -30,7 +30,7 @@ Future<RotaCalculada?> calcularRotaViaJs({
         unitSystem: UnitSystem.METRIC,
         provideRouteAlternatives: true,
       ),
-    ).timeout(const Duration(seconds: 15));
+    );
     if (response.routes.isEmpty) {
       aoFalhar?.call(FalhaRota.enderecoNaoEncontrado);
       return null;
