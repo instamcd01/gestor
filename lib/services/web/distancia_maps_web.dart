@@ -4,7 +4,7 @@ import 'package:google_maps/google_maps_core.dart';
 import 'package:google_maps/google_maps_geocoding.dart';
 import 'package:google_maps/google_maps_routes.dart';
 
-import '../distancia_service.dart' show EnderecoEncontrado, RotaCalculada, RotaOtimizadaCalculada;
+import '../distancia_service.dart' show EnderecoEncontrado, FalhaRota, RotaCalculada, RotaOtimizadaCalculada;
 
 /// Implementação real, usada só quando compilando pra web — chama a Google
 /// Maps JavaScript API (já carregada em web/index.html) via interop, em vez
@@ -19,6 +19,7 @@ import '../distancia_service.dart' show EnderecoEncontrado, RotaCalculada, RotaO
 Future<RotaCalculada?> calcularRotaViaJs({
   required String origem,
   required String destino,
+  void Function(FalhaRota)? aoFalhar,
 }) async {
   try {
     final response = await DirectionsService().route(
@@ -29,8 +30,11 @@ Future<RotaCalculada?> calcularRotaViaJs({
         unitSystem: UnitSystem.METRIC,
         provideRouteAlternatives: true,
       ),
-    );
-    if (response.routes.isEmpty) return null;
+    ).timeout(const Duration(seconds: 15));
+    if (response.routes.isEmpty) {
+      aoFalhar?.call(FalhaRota.enderecoNaoEncontrado);
+      return null;
+    }
 
     RotaCalculada? melhor;
     for (final rota in response.routes) {
@@ -45,7 +49,8 @@ Future<RotaCalculada?> calcularRotaViaJs({
       }
     }
     return melhor;
-  } catch (_) {
+  } catch (e) {
+    aoFalhar?.call(FalhaRota.doStatus('$e'));
     return null;
   }
 }

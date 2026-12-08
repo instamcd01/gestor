@@ -266,6 +266,7 @@ class _AdicionarClienteScreenState extends State<AdicionarClienteScreen> {
       // são mais precisas que o endereço em texto.
       double? rangeDistancia;
       int? estimativaEntrega;
+      FalhaRota? falhaRota;
       final enderecoCliente = (_latitude != null && _longitude != null)
           ? '$_latitude,$_longitude'
           : DistanciaService.montarEnderecoCliente(
@@ -282,10 +283,19 @@ class _AdicionarClienteScreenState extends State<AdicionarClienteScreen> {
           final rota = await DistanciaService.calcularRota(
             origem: enderecoEmpresa,
             destino: enderecoCliente,
+            aoFalhar: (f) => falhaRota = f,
           );
           rangeDistancia = rota?.distanciaKm;
           estimativaEntrega = rota?.duracaoMin;
         }
+      }
+
+      if (falhaRota == FalhaRota.googleIndisponivel && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          duration: Duration(seconds: 8),
+          content: Text('O Google Maps não respondeu: o endereço vai ser salvo, mas sem a distância. '
+              'Ela é calculada na próxima venda.'),
+        ));
       }
 
       // 26/11 (Rayssa "sem localização"): endereço digitado (sem escolher no
@@ -296,7 +306,7 @@ class _AdicionarClienteScreenState extends State<AdicionarClienteScreen> {
         if (ponto != null) {
           _latitude = ponto.lat;
           _longitude = ponto.lng;
-        } else if (mounted) {
+        } else if (mounted && falhaRota != FalhaRota.googleIndisponivel) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             duration: Duration(seconds: 8),
             content: Text('Não achei o número desse endereço no mapa. Edite o cliente e toque em "Mapa" (ao lado do endereço) '

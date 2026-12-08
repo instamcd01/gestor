@@ -360,6 +360,17 @@ class _EditarClienteScreenState extends State<EditarClienteScreen> {
         original.bairro.trim() == _bairroController.text.trim();
   }
 
+  bool _mudouLocal() {
+    final original = widget.clienteSelecionado;
+    return original.latitude != _latitude ||
+        original.longitude != _longitude ||
+        original.endereco.trim() != _enderecoController.text.trim() ||
+        original.numero.trim() != _numeroController.text.trim() ||
+        original.bairro.trim() != _bairroController.text.trim() ||
+        original.cidade.trim() != _cidadeController.text.trim() ||
+        original.cep.trim() != _cepController.text.trim();
+  }
+
   /// Persiste a lista de pets atual sem sair da tela — usado quando o
   /// usuário adiciona/edita/remove um pet, pra poder mexer em vários sem
   /// ser jogado de volta pros detalhes do cliente a cada um.
@@ -396,18 +407,34 @@ class _EditarClienteScreenState extends State<EditarClienteScreen> {
               estado: _estadoController.text.trim(),
               cep: _cepController.text.trim(),
             );
+      // Local mudou: a distância antiga não vale mais. Se o Google falhar agora,
+      // fica vazia e a venda recalcula — antes sobrava a do endereço velho e o
+      // frete saía errado sem aviso.
+      if (_mudouLocal()) {
+        _rangeDistancia = null;
+        _estimativaEntrega = null;
+      }
+      FalhaRota? falhaRota;
       if (empresaId != null && enderecoCliente != null) {
         final enderecoEmpresa = await DistanciaService.buscarEnderecoEmpresa(empresaId);
         if (enderecoEmpresa != null) {
           final rota = await DistanciaService.calcularRota(
             origem: enderecoEmpresa,
             destino: enderecoCliente,
+            aoFalhar: (f) => falhaRota = f,
           );
           if (rota != null) {
             _rangeDistancia = rota.distanciaKm;
             _estimativaEntrega = rota.duracaoMin;
           }
         }
+      }
+
+      if (falhaRota == FalhaRota.googleIndisponivel && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          duration: Duration(seconds: 8),
+          content: Text('O Google Maps não respondeu: o endereço vai ser salvo, mas a distância não foi atualizada.'),
+        ));
       }
 
       // 26/11 (Rayssa "sem localização"): endereço digitado (sem escolher no
@@ -418,7 +445,7 @@ class _EditarClienteScreenState extends State<EditarClienteScreen> {
         if (ponto != null) {
           _latitude = ponto.lat;
           _longitude = ponto.lng;
-        } else if (mounted) {
+        } else if (mounted && falhaRota != FalhaRota.googleIndisponivel) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             duration: Duration(seconds: 8),
             content: Text('Não achei o número desse endereço no mapa. Edite o cliente e toque em "Mapa" (ao lado do endereço) '

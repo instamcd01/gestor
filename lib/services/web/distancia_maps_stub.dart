@@ -1,4 +1,4 @@
-import '../distancia_service.dart' show EnderecoEncontrado, RotaCalculada, RotaOtimizadaCalculada;
+import '../distancia_service.dart' show EnderecoEncontrado, FalhaRota, RotaCalculada, RotaOtimizadaCalculada;
 
 /// Stub pra plataformas nativas (Android/iOS) — nunca chamado de verdade,
 /// já que o DistanciaService só invoca essas funções quando kIsWeb é true.
@@ -8,6 +8,7 @@ import '../distancia_service.dart' show EnderecoEncontrado, RotaCalculada, RotaO
 Future<RotaCalculada?> calcularRotaViaJs({
   required String origem,
   required String destino,
+  void Function(FalhaRota)? aoFalhar,
 }) async =>
     null;
 

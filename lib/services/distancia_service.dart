@@ -13,6 +13,21 @@ class RotaCalculada {
   RotaCalculada({required this.distanciaKm, required this.duracaoMin});
 }
 
+/// Por que a rota não saiu. Separa "endereço ruim" (o vendedor corrige) de
+/// "Google fora" (não adianta mexer no endereço) — caso real 08/12: com o
+/// faturamento do Google desativado, a tela culpava o endereço e o Lucas
+/// salvou o mesmo cadastro 7 vezes.
+enum FalhaRota {
+  enderecoNaoEncontrado,
+  googleIndisponivel,
+  semEnderecoLoja;
+
+  /// [status] da Directions API, ou o texto do erro da versão JavaScript
+  /// (que traz o mesmo status no meio da mensagem).
+  static FalhaRota doStatus(String status) =>
+      RegExp(r'\b(NOT_FOUND|ZERO_RESULTS)\b').hasMatch(status) ? enderecoNaoEncontrado : googleIndisponivel;
+}
+
 /// Resultado de uma rota com múltiplas paradas — usado pela Fase 2 do
 /// custo real por venda quando o entregador leva vários pedidos de uma vez
 /// (ver rotas_entrega_screen.dart).
@@ -139,7 +154,8 @@ class DistanciaService {
   /// Directions API, pedindo rotas alternativas e ficando com a de MENOR
   /// distância. Retorna null se algum endereço não puder ser localizado ou
   /// a API falhar — nunca lança exceção, quem chama decide o que fazer na
-  /// ausência do resultado (ex: deixar o campo em branco).
+  /// ausência do resultado (ex: deixar o campo em branco). [aoFalhar] diz o
+  /// motivo, pra tela mostrar o aviso certo.
   ///
   /// Antes usava a Distance Matrix API, que devolve só UMA rota por par
   /// origem/destino — a que o Google considera "melhor" por um critério
@@ -151,6 +167,7 @@ class DistanciaService {
   static Future<RotaCalculada?> calcularRota({
     required String origem,
     required String destino,
+    void Function(FalhaRota)? aoFalhar,
   }) async {
     if (origem.trim().isEmpty || destino.trim().isEmpty) return null;
 
@@ -159,7 +176,7 @@ class DistanciaService {
     // conseguir lê-la. A biblioteca Google Maps JavaScript (carregada em
     // web/index.html) não tem essa restrição, então usa ela via interop.
     if (kIsWeb) {
-      return maps_web.calcularRotaViaJs(origem: origem, destino: destino);
+      return maps_web.calcularRotaViaJs(origem: origem, destino: destino, aoFalhar: aoFalhar);
     }
 
     try {
@@ -176,12 +193,16 @@ class DistanciaService {
       final json = jsonDecode(resposta.body) as Map<String, dynamic>;
 
       if (json['status'] != 'OK') {
-        debugPrint('Directions API status: ${json['status']}');
+        debugPrint('Directions API status: ${json['status']} ${json['error_message'] ?? ''}');
+        aoFalhar?.call(FalhaRota.doStatus('${json['status']}'));
         return null;
       }
 
       final rotas = json['routes'] as List;
-      if (rotas.isEmpty) return null;
+      if (rotas.isEmpty) {
+        aoFalhar?.call(FalhaRota.enderecoNaoEncontrado);
+        return null;
+      }
 
       RotaCalculada? melhor;
       for (final rotaRaw in rotas) {
@@ -198,6 +219,7 @@ class DistanciaService {
       return melhor;
     } catch (e) {
       debugPrint('Erro ao calcular rota: $e');
+      aoFalhar?.call(FalhaRota.googleIndisponivel);
       return null;
     }
   }

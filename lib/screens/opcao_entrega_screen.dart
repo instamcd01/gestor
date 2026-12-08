@@ -15,6 +15,7 @@ import '../repositories/cliente_repository.dart';
 import '../services/distancia_service.dart';
 import '../utils/agendamento_utils.dart';
 import '../utils/busca_utils.dart';
+import '../utils/cliente_validators.dart';
 import 'adicionar_cliente_screen.dart';
 import 'configuracao_entrega_screen.dart';
 import 'editar_cliente_screen.dart';
@@ -78,6 +79,13 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
   double? _distanciaKm;
   int? _estimativaMin;
   bool _calculandoDistancia = false;
+  FalhaRota? _falhaRota;
+
+  /// Km digitado pelo vendedor quando a rota não saiu. Só escolhe a faixa
+  /// desta venda: não vai pro cadastro, senão a rota de verdade nunca mais
+  /// seria calculada pra esse cliente.
+  bool _distanciaDigitada = false;
+  final _kmController = TextEditingController();
   ZonaEntrega? _zonaEncontrada;
 
   Map<String, dynamic>? _horarioFuncionamento;
@@ -117,6 +125,7 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
   void dispose() {
     _debounceBusca?.cancel();
     _buscaClienteController.dispose();
+    _kmController.dispose();
     super.dispose();
   }
 
@@ -271,6 +280,10 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
       _distanciaKm = cliente.rangeDistancia;
       _estimativaMin = cliente.estimativaEntrega;
       _zonaEncontrada = null;
+      _falhaRota = null;
+      _distanciaDigitada = false;
+      _calculandoDistancia = false;
+      _kmController.clear();
     });
 
     if (_distanciaKm == null) {
@@ -287,16 +300,25 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
     final enderecoCliente = cliente.enderecoCompleto;
     if (empresaId == null || enderecoCliente.isEmpty) return;
 
-    setState(() => _calculandoDistancia = true);
+    setState(() {
+      _calculandoDistancia = true;
+      _falhaRota = null;
+    });
+    FalhaRota? falha;
     final enderecoEmpresa = await DistanciaService.buscarEnderecoEmpresa(empresaId);
-    if (enderecoEmpresa != null) {
+    if (enderecoEmpresa == null) {
+      falha = FalhaRota.semEnderecoLoja;
+    } else {
       final rota = await DistanciaService.calcularRota(
         origem: enderecoEmpresa,
         destino: (cliente.latitude != null && cliente.longitude != null)
             ? '${cliente.latitude},${cliente.longitude}'
             : enderecoCliente,
+        aoFalhar: (f) => falha = f,
       );
-      if (mounted && rota != null) {
+      // Trocou de cliente enquanto o Google respondia: a distância é do outro.
+      if (!mounted || _clienteSelecionado?.idCliente != cliente.idCliente) return;
+      if (rota != null) {
         setState(() {
           _distanciaKm = rota.distanciaKm;
           _estimativaMin = rota.duracaoMin;
@@ -324,10 +346,36 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
         }
       }
     }
-    if (!mounted) return;
-    setState(() => _calculandoDistancia = false);
+    if (!mounted || _clienteSelecionado?.idCliente != cliente.idCliente) return;
+    setState(() {
+      _calculandoDistancia = false;
+      _falhaRota = falha;
+    });
     _resolverZona();
   }
+
+  void _usarKmDigitado() {
+    final km = ClienteValidators.parseNumero(_kmController.text);
+    if (km == null || !km.isFinite || km <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Digite a distância em km, por exemplo 3,5.')),
+      );
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _distanciaKm = km;
+      _estimativaMin = null;
+      _distanciaDigitada = true;
+    });
+    _resolverZona();
+  }
+
+  void _desfazerKmDigitado() => setState(() {
+        _distanciaKm = null;
+        _zonaEncontrada = null;
+        _distanciaDigitada = false;
+      });
 
   Future<void> _editarEnderecoClienteSelecionado() async {
     final cliente = _clienteSelecionado;
@@ -747,16 +795,57 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Não foi possível calcular a distância até "${_clienteSelecionado?.nome}". '
-              'O cadastro continua selecionado — só falta um endereço válido.',
+              switch (_falhaRota) {
+                FalhaRota.googleIndisponivel =>
+                  'O Google Maps não respondeu agora. O endereço de "${_clienteSelecionado?.nome}" está salvo, '
+                      'não precisa digitar de novo. Tente outra vez ou digite os km.',
+                FalhaRota.semEnderecoLoja =>
+                  'Não consegui ler o endereço da loja pra calcular a distância. Confira a internet e o endereço '
+                      'em Dados da Loja, ou digite os km.',
+                _ => 'Não foi possível calcular a distância até "${_clienteSelecionado?.nome}". '
+                    'O cadastro continua selecionado — só falta um endereço válido.',
+              },
               style: TextStyle(color: Colors.red[700]),
             ),
             const SizedBox(height: 8),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.edit_location_alt_outlined),
-              label: const Text('Completar endereço do cliente'),
-              onPressed: _editarEnderecoClienteSelecionado,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (_falhaRota != null && _falhaRota != FalhaRota.enderecoNaoEncontrado)
+                  FilledButton.icon(
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Tentar de novo'),
+                    onPressed: () => _calcularDistanciaAgora(_clienteSelecionado!),
+                  ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.edit_location_alt_outlined),
+                  label: Text(_falhaRota == null || _falhaRota == FalhaRota.enderecoNaoEncontrado
+                      ? 'Completar endereço do cliente'
+                      : 'Ver endereço do cliente'),
+                  onPressed: _editarEnderecoClienteSelecionado,
+                ),
+              ],
             ),
+            // Sem endereço nenhum não há o que entregar: primeiro completa o cadastro.
+            if (_falhaRota != null) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 140,
+                    child: TextField(
+                      controller: _kmController,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Distância', suffixText: 'km', isDense: true),
+                      onSubmitted: (_) => _usarKmDigitado(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(onPressed: _usarKmDigitado, child: const Text('Usar')),
+                ],
+              ),
+            ],
           ],
         ),
       );
@@ -770,6 +859,13 @@ class _OpcaoEntregaScreenState extends State<OpcaoEntregaScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Distância: ${_distanciaKm!.toStringAsFixed(1)} km'),
+            if (_distanciaDigitada)
+              Row(
+                children: [
+                  const Expanded(child: Text('Digitada por você, vale só nesta venda.')),
+                  TextButton(onPressed: _desfazerKmDigitado, child: const Text('Corrigir')),
+                ],
+              ),
             if (_estimativaMin != null) Text('Tempo estimado: $_estimativaMin min'),
             TextButton.icon(
               onPressed: _abrirRotaNoGoogleMaps,

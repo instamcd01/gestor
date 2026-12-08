@@ -90,10 +90,15 @@ Future<String?> atualizarClienteDoCarrinho(
   carrinho.selecionarCliente(novo);
   if (!mudouEndereco || faixaAntes == null) return null;
 
+  // Sem distância nova, a faixa do endereço antigo não pode ficar valendo.
+  if (novo.rangeDistancia == null) carrinho.selecionarZonaEntrega(null);
   await resolverZonaEntregaParaCliente(context, novo, carrinho);
   final faixa = carrinho.zonaEntregaSelecionada;
   final km = novo.rangeDistancia?.toStringAsFixed(1).replaceAll('.', ',');
   final kmTexto = km == null ? '' : ' ($km km)';
+  if (faixa == null && km == null) {
+    return 'Não consegui calcular a distância do endereço novo — abra a Entrega de novo pra tentar outra vez ou digitar os km.';
+  }
   // Fora de todas as faixas: não deixa a venda seguir como "retirada" sem
   // ninguém perceber.
   if (faixa == null) return 'Endereço novo$kmTexto fora das faixas de entrega — escolha a entrega de novo.';

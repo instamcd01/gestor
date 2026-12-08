@@ -1691,7 +1691,16 @@ class _VenderPcScreenState extends State<VenderPcScreen> {
                     ? 'Entrega · ${carrinho.zonaEntregaSelecionada!.nome}'
                     : 'Entrega',
                 !retirada,
-                () => retirada ? resolverZonaEntregaParaCliente(context, cliente, carrinho) : null,
+                () async {
+                  if (!retirada) return;
+                  await resolverZonaEntregaParaCliente(context, cliente, carrinho);
+                  if (!mounted || carrinho.zonaEntregaSelecionada != null) return;
+                  // Sem isso o clique não fazia nada quando a rota não saía.
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Não consegui definir a entrega desse cliente. Clique em Trocar (F8) e escolha Entrega '
+                        'pra ver o motivo ou digitar os km.'),
+                  ));
+                },
               ),
               _pilula(colorScheme, 'Retirada', carrinho.retiradaPosterior, carrinho.selecionarRetirada),
               _pilula(colorScheme, 'Balcão', carrinho.balcao, carrinho.selecionarBalcao),
