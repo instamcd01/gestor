@@ -449,14 +449,15 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
 
   Widget _cartaoIfood() {
     final v = _dados?['ultima_verificacao_ifood'] as Map?;
-    String verificacao = 'Ainda não houve verificação (roda aos domingos, 8h30–14h30).';
+    String verificacao = 'Ainda não houve verificação (roda aos domingos, até 1 h depois de fechar).';
     if (v != null) {
       final status = v['status'];
       verificacao = switch (status) {
         'ok' => '${v['data']}: pré-configuração DOMINGO ativa ✅ (menor prazo ${v['menor_prazo_visto']} min).',
         'nao_aplicada' => '${v['data']}: DOMINGO NÃO entrou ⚠️ (um pedido saiu com ${v['menor_prazo_visto']} min).',
-        'sem_pedidos' => '${v['data']}: sem pedidos do iFood até 13h pra conferir.',
-        _ => '${v['data']}: aguardando o primeiro pedido do iFood.',
+        'sem_pedidos' => '${v['data']}: sem pedidos do iFood pra conferir.',
+        'inconclusiva' => '${v['data']}: não deu pra confirmar (o robô não registrou a troca). Confira no Portal.',
+        _ => '${v['data']}: conferindo os pedidos do dia.',
       };
     }
     return Card(
@@ -467,7 +468,7 @@ class _ModoDomingoFeriadoScreenState extends State<ModoDomingoFeriadoScreen> {
           children: const [
             Text('iFood (configurado no Portal do Parceiro)', style: TextStyle(fontWeight: FontWeight.w600)),
             SizedBox(height: 8),
-            Text('• DOMINGO — agendada todo domingo: prazo 59 a 109 min, frete R\$ 4,99 a R\$ 31,99.', style: TextStyle(fontSize: 13)),
+            Text('• DOMINGO — o robô liga todo domingo às 00h05: prazo 59 a 109 min, frete R\$ 4,99 a R\$ 31,99.', style: TextStyle(fontSize: 13)),
             Text('• FERIADO — ligada no dia do feriado: prazo 59 a 109 min, frete R\$ 4,99 a R\$ 34,99.', style: TextStyle(fontSize: 13)),
             Text('• Pedido mínimo: R\$ 40 no domingo e R\$ 50 no feriado (robô do Portal muda na véspera às 23h30 e volta às 23h25).', style: TextStyle(fontSize: 13)),
             Text('• Promoção de frete grátis paga pela loja: o robô sai no feriado (e nos domingos de teste até 29/11) e volta às 23h27.', style: TextStyle(fontSize: 13)),

@@ -346,7 +346,7 @@ class _RobosIfoodScreenState extends State<RobosIfoodScreen> {
               campo(_preFeriado, 'Feriado'),
             ]),
             const SizedBox(height: 4),
-            Text('No domingo o robô hoje só troca o pedido mínimo; a pré-configuração de entrega muda no feriado.',
+            Text('O robô liga a do dia às 00h05 (domingo e feriado) e volta pra normal às 23h26.',
                 style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
             const SizedBox(height: 16),
             Text('Promoções que a loja paga', style: Theme.of(context).textTheme.titleSmall),
