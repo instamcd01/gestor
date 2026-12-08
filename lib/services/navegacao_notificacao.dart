@@ -9,6 +9,7 @@ import '../repositories/conteudo_guia_repository.dart';
 import '../repositories/notificacao_repository.dart';
 import '../screens/avaliacoes_disputas_screen.dart';
 import '../screens/campanhas_ativacao_screen.dart';
+import '../screens/chefe_gabinete_screen.dart';
 import '../screens/cliente_screen.dart';
 import '../screens/conversas_whatsapp_screen.dart';
 import '../screens/datas_especiais_screen.dart';
@@ -94,18 +95,9 @@ Future<void> abrirNotificacao({required String tipo, String? entidadeId}) async 
     }
   }
 
-  // Resumo do chefe de gabinete: não tem tela própria, abre o texto inteiro (a lista corta em 2 linhas).
-  if (tipo == TipoNotificacao.chefeResumo && entidadeId != null) {
-    final linha = await supabase.from('notificacoes').select('titulo, mensagem').eq('id', entidadeId).maybeSingle();
-    if (linha == null || !navegador.mounted) return;
-    await showDialog<void>(
-      context: navegador.context,
-      builder: (ctx) => AlertDialog(
-        title: Text(linha['titulo'] as String),
-        content: SingleChildScrollView(child: SelectableText(linha['mensagem'] as String)),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar'))],
-      ),
-    );
+  // Chefe de gabinete: resumo e respostas ficam na conversa, com o campo de responder.
+  if (tipo == TipoNotificacao.chefeResumo || tipo == TipoNotificacao.chefeResposta) {
+    navegador.push(MaterialPageRoute(builder: (_) => const ChefeGabineteScreen()));
     return;
   }
 
