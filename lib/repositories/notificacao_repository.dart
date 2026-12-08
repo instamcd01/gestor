@@ -16,6 +16,11 @@ class NotificacaoRepository {
     return (data as List).map((row) => Notificacao.fromSupabase(row as Map<String, dynamic>)).toList();
   }
 
+  /// A loja tem chefe de gabinete quando ele já escreveu na conversa; o RLS
+  /// só devolve linha pra dono e gerente dela.
+  Future<bool> temChefe() async =>
+      (await supabase.from('chefe_mensagens').select('id').limit(1) as List).isNotEmpty;
+
   Future<void> marcarComoLida(String id) async {
     await supabase.from('notificacoes').update({'lida': true}).eq('id', id);
   }

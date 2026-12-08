@@ -27,6 +27,10 @@ class NotificacaoProvider with ChangeNotifier {
   /// só existe no Android.
   Stream<Notificacao> get novas => _novas.stream;
 
+  /// Mostra "Chefe de gabinete" no menu, mesmo sem nenhuma notificação dele na lista.
+  bool get temChefe => _temChefe;
+  bool _temChefe = false;
+
   List<Notificacao> get notificacoes => _notificacoes;
   bool get carregando => _carregando;
   String? get erro => _erro;
@@ -69,6 +73,16 @@ class NotificacaoProvider with ChangeNotifier {
     } finally {
       _carregando = false;
       notifyListeners();
+    }
+
+    try {
+      final tem = await _repository.temChefe();
+      if (tem != _temChefe) {
+        _temChefe = tem;
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('Erro ao verificar o chefe de gabinete: $e');
     }
   }
 

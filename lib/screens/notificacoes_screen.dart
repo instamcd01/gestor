@@ -128,7 +128,7 @@ class _NotificacoesScreenState extends State<NotificacoesScreen> {
       appBar: AppBar(
         title: const Text('Notificações'),
         actions: [
-          if (provider.notificacoes.any((n) => n.tipo == TipoNotificacao.chefeResumo || n.tipo == TipoNotificacao.chefeResposta))
+          if (provider.temChefe)
             IconButton(
               icon: const Icon(Icons.assignment_outlined),
               tooltip: 'Chefe de gabinete',

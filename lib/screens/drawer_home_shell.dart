@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 import '../providers/branding_provider.dart';
 import '../providers/modulo_provider.dart';
 import '../theme/app_theme.dart';
+import '../providers/notificacao_provider.dart';
 import '../utils/app_destinos.dart';
 import 'inicio_screen.dart';
 import 'meu_perfil_screen.dart';
@@ -107,7 +108,8 @@ class _DrawerHomeShellState extends State<DrawerHomeShell> {
               ),
             ),
           ),
-          ...destinosVisiveis(context.watch<AuthProvider>().papel, context.watch<ModuloProvider>())
+          ...destinosVisiveis(context.watch<AuthProvider>().papel, context.watch<ModuloProvider>(),
+              temChefe: context.select<NotificacaoProvider, bool>((p) => p.temChefe))
               .map((destino) => ListTile(
                 leading: destino.construirIcone(context, color: colorScheme.primary),
                 title: Text(destino.titulo),

@@ -10,6 +10,7 @@ import '../providers/modulo_provider.dart';
 import '../providers/notificacao_provider.dart';
 import '../providers/produto_provider.dart';
 import '../providers/tarefa_provider.dart';
+import '../screens/chefe_gabinete_screen.dart';
 import '../screens/clientes_hub_screen.dart';
 import '../screens/configuracoes_screen.dart';
 import '../screens/desempenho_hub_screen.dart';
@@ -65,6 +66,9 @@ class AppDestino {
   /// "base", toda loja tem. Com mais de um, basta QUALQUER um estar ativo.
   final List<String>? modulos;
 
+  /// true = só na loja que tem o chefe de gabinete (ver `NotificacaoProvider.temChefe`).
+  final bool soComChefe;
+
   /// Tecla que abre este destino no PC (barra lateral), ex. F2 = Vender.
   final LogicalKeyboardKey? atalho;
 
@@ -78,6 +82,7 @@ class AppDestino {
     this.contador,
     this.papeisPermitidos,
     this.modulos,
+    this.soComChefe = false,
     this.atalho,
     this.pendente,
   });
@@ -115,6 +120,13 @@ final List<AppDestino> appDestinos = [
     icone: Icons.notifications_outlined,
     builder: (_) => const NotificacoesScreen(),
     contador: (context) => context.watch<NotificacaoProvider>().totalNaoLidas,
+  ),
+  AppDestino(
+    titulo: 'Chefe de gabinete',
+    icone: Icons.assignment_outlined,
+    builder: (_) => const ChefeGabineteScreen(),
+    papeisPermitidos: ['dono', 'gerente'],
+    soComChefe: true,
   ),
   AppDestino(
     titulo: 'Vender',
@@ -191,5 +203,5 @@ final List<AppDestino> appDestinos = [
 /// Lista de destinos já filtrada pro papel do usuário e pelos módulos
 /// instalados na loja — usar esta em vez de `appDestinos` diretamente em
 /// qualquer shell de navegação.
-List<AppDestino> destinosVisiveis(String? papel, ModuloProvider moduloProvider) =>
-    appDestinos.where((d) => d.visivelPara(papel, moduloProvider)).toList();
+List<AppDestino> destinosVisiveis(String? papel, ModuloProvider moduloProvider, {required bool temChefe}) =>
+    appDestinos.where((d) => (!d.soComChefe || temChefe) && d.visivelPara(papel, moduloProvider)).toList();
