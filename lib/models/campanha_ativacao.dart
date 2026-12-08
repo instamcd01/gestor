@@ -205,6 +205,10 @@ class ContatoCampanha {
   /// Código + nome curto de cada produto de [produtosPendentes], na mesma
   /// ordem — pra mensagem de recompra levar o link do produto no site.
   final List<ProdutoLinkCampanha> produtosLinks;
+
+  /// Estoque do produto citado na mensagem, nas campanhas que citam o último
+  /// pedido (Natal). Null = campanha não cita produto, não mostra indicador.
+  final double? estoqueUltimoProduto;
   final String? clienteId;
   final String? nomeCliente;
   final bool ativou;
@@ -226,6 +230,7 @@ class ContatoCampanha {
     this.mensagemPersonalizada,
     this.produtosPendentes = const [],
     this.produtosLinks = const [],
+    this.estoqueUltimoProduto,
     this.clienteId,
     this.nomeCliente,
     required this.ativou,
@@ -247,6 +252,7 @@ class ContatoCampanha {
       mensagemPersonalizada: mensagemPersonalizada,
       produtosPendentes: produtosPendentes,
       produtosLinks: produtosLinks,
+      estoqueUltimoProduto: estoqueUltimoProduto,
       clienteId: clienteId,
       nomeCliente: nomeCliente,
       ativou: ativou,
@@ -272,6 +278,7 @@ class ContatoCampanha {
               ?.map((e) => ProdutoLinkCampanha.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [],
+      estoqueUltimoProduto: (row['estoque_ultimo_produto'] as num?)?.toDouble(),
       clienteId: row['cliente_id'] as String?,
       nomeCliente: row['nome_cliente'] as String?,
       ativou: row['ativou'] as bool? ?? false,

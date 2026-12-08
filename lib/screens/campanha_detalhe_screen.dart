@@ -1,4 +1,4 @@
-import 'package:excel/excel.dart';
+import 'package:excel/excel.dart' hide TextSpan;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -1450,6 +1450,10 @@ class _PainelMensagem extends StatelessWidget {
                   ),
               ],
             ),
+            if (c?.estoqueUltimoProduto != null) ...[
+              const SizedBox(height: 4),
+              IndicadorEstoqueCampanha(contato: c!),
+            ],
             const SizedBox(height: 8),
             TextField(
               controller: controller,
@@ -1493,6 +1497,41 @@ class _PainelMensagem extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Mostra se o produto citado na mensagem (último pedido do cliente) tem
+/// estoque. Só informa: quem está sem estoque continua na lista (Lucas, 08/12).
+class IndicadorEstoqueCampanha extends StatelessWidget {
+  final ContatoCampanha contato;
+  const IndicadorEstoqueCampanha({super.key, required this.contato});
+
+  @override
+  Widget build(BuildContext context) {
+    final estoque = contato.estoqueUltimoProduto ?? 0;
+    final tem = estoque > 0;
+    final cor = tem ? Colors.green.shade800 : Colors.red.shade700;
+    final qtd = estoque == estoque.roundToDouble() ? estoque.toInt().toString() : estoque.toString().replaceAll('.', ',');
+    final produto = contato.produtosPendentes.isEmpty ? '' : ' · ${contato.produtosPendentes.first}';
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(tem ? Icons.check_circle : Icons.cancel, size: 16, color: cor),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(
+                text: tem ? 'Em estoque: $qtd' : 'Sem estoque',
+                style: TextStyle(fontWeight: FontWeight.bold, color: cor),
+              ),
+              TextSpan(text: produto),
+            ]),
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1589,6 +1628,10 @@ class _CartaoContatoState extends State<_CartaoContato> {
                           ),
                       ],
                     ),
+                    if (c.estoqueUltimoProduto != null) ...[
+                      const SizedBox(height: 4),
+                      IndicadorEstoqueCampanha(contato: c),
+                    ],
                     if (widget.camposVisiveis.contains(CampoCartaoContato.telefone)) ...[
                       const SizedBox(height: 2),
                       Text(
