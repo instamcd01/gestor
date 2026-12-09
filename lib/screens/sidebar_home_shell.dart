@@ -7,7 +7,6 @@ import '../providers/auth_provider.dart';
 import '../providers/branding_provider.dart';
 import '../providers/modulo_provider.dart';
 import '../providers/preferencias_provider.dart';
-import '../providers/notificacao_provider.dart';
 import '../utils/app_destinos.dart';
 import 'drawer_home_shell.dart';
 import 'meu_perfil_screen.dart';
@@ -123,8 +122,7 @@ class _SidebarHomeShellState extends State<SidebarHomeShell> {
   Widget _buildLayoutLargo(BuildContext context, {required bool extended}) {
     final colorScheme = Theme.of(context).colorScheme;
     final marca = context.watch<BrandingProvider>().marcaPara('app_sidebar');
-    final destinos = destinosVisiveis(context.watch<AuthProvider>().papel, context.watch<ModuloProvider>(),
-              temChefe: context.select<NotificacaoProvider, bool>((p) => p.temChefe));
+    final destinos = destinosVisiveis(context.watch<AuthProvider>().papel, context.watch<ModuloProvider>());
     // Defensivo: se o destino selecionado sumiu (papel mudou, módulo
     // desinstalado), volta pro primeiro em vez de estourar.
     final indiceAtual = destinos.indexWhere((d) => d.titulo == _tituloSelecionado);

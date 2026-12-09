@@ -9,7 +9,7 @@ import '../repositories/conteudo_guia_repository.dart';
 import '../repositories/notificacao_repository.dart';
 import '../screens/avaliacoes_disputas_screen.dart';
 import '../screens/campanhas_ativacao_screen.dart';
-import '../screens/chefe_gabinete_screen.dart';
+import '../widgets/chefe_flutuante.dart';
 import '../screens/cliente_screen.dart';
 import '../screens/conversas_whatsapp_screen.dart';
 import '../screens/datas_especiais_screen.dart';
@@ -97,7 +97,7 @@ Future<void> abrirNotificacao({required String tipo, String? entidadeId}) async 
 
   // Chefe de gabinete: resumo e respostas ficam na conversa, com o campo de responder.
   if (tipo == TipoNotificacao.chefeResumo || tipo == TipoNotificacao.chefeResposta) {
-    navegador.push(MaterialPageRoute(builder: (_) => const ChefeGabineteScreen()));
+    abrirChefe();
     return;
   }
 

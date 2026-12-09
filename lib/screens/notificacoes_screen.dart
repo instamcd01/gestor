@@ -6,7 +6,6 @@ import '../models/notificacao.dart';
 import '../providers/notificacao_provider.dart';
 import '../services/navegacao_notificacao.dart';
 import '../widgets/estado_erro_lista.dart';
-import 'chefe_gabinete_screen.dart';
 
 (IconData, Color) _iconeECor(BuildContext context, String tipo) {
   final colorScheme = Theme.of(context).colorScheme;
@@ -62,7 +61,7 @@ import 'chefe_gabinete_screen.dart';
       return (Icons.photo_camera_outlined, Colors.red);
     case TipoNotificacao.chefeResumo:
     case TipoNotificacao.chefeResposta:
-      return (Icons.assignment_outlined, Colors.teal);
+      return (Icons.support_agent, Colors.teal);
     case TipoNotificacao.guiaRascunho:
       return (Icons.menu_book_outlined, Colors.blue);
     default:
@@ -128,12 +127,6 @@ class _NotificacoesScreenState extends State<NotificacoesScreen> {
       appBar: AppBar(
         title: const Text('Notificações'),
         actions: [
-          if (provider.temChefe)
-            IconButton(
-              icon: const Icon(Icons.assignment_outlined),
-              tooltip: 'Chefe de gabinete',
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChefeGabineteScreen())),
-            ),
           if (provider.temLidas)
             IconButton(
               icon: const Icon(Icons.delete_sweep_outlined),

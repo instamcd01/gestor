@@ -1,6 +1,7 @@
 import 'widgets/aviso_nova_versao.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'widgets/chefe_flutuante.dart';
 import 'package:flutter/rendering.dart' show SemanticsBinding;
 import 'package:gestor/providers/carrinho_provider.dart';
 import 'package:gestor/providers/historico_vendas_provider.dart';
@@ -100,7 +101,7 @@ class MyApp extends StatelessWidget {
             darkTheme: branding.temaEscuro,
             themeMode: branding.temaModo,
             home: const AuthGate(),
-            builder: (context, child) => AvisoNovaVersao(child: child ?? const SizedBox.shrink()),
+            builder: (context, child) => AvisoNovaVersao(child: ChefeFlutuante(child: child ?? const SizedBox.shrink())),
             routes: {
               '/home': (context) => HomeScreen(),
               '/historico_vendas': (context) => HistoricoVendasScreen(),
