@@ -313,6 +313,12 @@ class SugestaoCompra {
   final int vendas3Meses;
   final int diasComEstoque3Meses;
 
+  /// Unidades vendidas na janela de análise (todos os canais; fracionado
+  /// conta no produto fechado) e em quantos pedidos — pra conferir a
+  /// sugestão contra o que de fato saiu (09/12).
+  final double vendasPeriodo;
+  final int pedidosPeriodo;
+
   SugestaoCompra({
     required this.produtoId,
     required this.produtoNome,
@@ -336,6 +342,8 @@ class SugestaoCompra {
     this.ultimaVenda,
     this.vendas3Meses = 0,
     this.diasComEstoque3Meses = 0,
+    this.vendasPeriodo = 0,
+    this.pedidosPeriodo = 0,
   });
 
   factory SugestaoCompra.fromSupabase(Map<String, dynamic> row) {
@@ -362,6 +370,8 @@ class SugestaoCompra {
       ultimaVenda: row['ultima_venda'] == null ? null : DateTime.tryParse(row['ultima_venda'].toString()),
       vendas3Meses: (row['vendas_3_meses'] as num?)?.toInt() ?? 0,
       diasComEstoque3Meses: (row['dias_com_estoque_3_meses'] as num?)?.toInt() ?? 0,
+      vendasPeriodo: (row['vendas_periodo'] as num?)?.toDouble() ?? 0,
+      pedidosPeriodo: (row['pedidos_periodo'] as num?)?.toInt() ?? 0,
     );
   }
 }

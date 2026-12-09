@@ -21,6 +21,10 @@ import '../widgets/busca_produto_sheet.dart';
 import '../widgets/estado_erro_lista.dart';
 import 'pedido_compra_detalhe_screen.dart';
 
+/// Quantidade vendida: inteira sem casa decimal; granel (fração do saco) com 1 casa.
+String _formatarQtd(double qtd) =>
+    qtd == qtd.roundToDouble() ? qtd.toStringAsFixed(0) : qtd.toStringAsFixed(1).replaceAll('.', ',');
+
 String _formatarDataCurta(DateTime data) =>
     '${data.day.toString().padLeft(2, '0')}/${data.month.toString().padLeft(2, '0')}';
 
@@ -130,6 +134,13 @@ class _ItemEditavel {
   final int estoqueMinimoCadastrado;
   final int estoqueMinimoEfetivo;
 
+  /// Vendido na janela de análise e em quantos pedidos (09/12) — null em
+  /// item adicionado à mão (não veio da sugestão).
+  final double vendasPeriodo;
+  final int pedidosPeriodo;
+  final int? diasAnalise;
+  final int? diasCobertura;
+
   /// Fabricante do produto (cadastro) — usado pra organizar a lista do
   /// fornecedor igual ao catálogo da distribuidora (pedido do usuário 09/10).
   final String? fabricante;
@@ -168,6 +179,10 @@ class _ItemEditavel {
     this.diasComEstoque3Meses = 0,
     this.estoqueMinimoCadastrado = 0,
     this.estoqueMinimoEfetivo = 0,
+    this.vendasPeriodo = 0,
+    this.pedidosPeriodo = 0,
+    this.diasAnalise,
+    this.diasCobertura,
     this.fabricante,
     this.marca,
   });
@@ -182,6 +197,18 @@ class _ItemEditavel {
     final prazo = prazoFornecedorAtual;
     if (emObservacao || estoqueAtual <= 0 || vendaMediaDiaria <= 0 || prazo == null) return false;
     return estoqueAtual / vendaMediaDiaria < prazo;
+  }
+
+  /// No ritmo do período analisado (vendido ÷ dias × cobertura), quanto
+  /// faltaria pra cobrir a cobertura com o que vai ter (estoque + a caminho
+  /// + o que está sendo pedido). Só com venda em 2+ pedidos: 1 pedido grande
+  /// (cliente levou a caixa) não é ritmo. null = não falta.
+  int? get faltaPeloRitmoDoPeriodo {
+    final dias = diasAnalise, cobertura = diasCobertura;
+    if (dias == null || cobertura == null || dias <= 0 || pedidosPeriodo < 2) return null;
+    final precisa = (vendasPeriodo / dias * cobertura).ceil();
+    final vaiTer = estoqueAtual + quantidadeACaminho + (incluido ? quantidadePedida : 0);
+    return precisa > vaiTer ? precisa - vaiTer : null;
   }
 
   double? get diasDeEstoque => vendaMediaDiaria > 0 ? estoqueAtual / vendaMediaDiaria : null;
@@ -479,6 +506,10 @@ class _SugestaoCompraScreenState extends State<SugestaoCompraScreen> {
         diasComEstoque3Meses: escolhida.diasComEstoque3Meses,
         estoqueMinimoCadastrado: escolhida.estoqueMinimoCadastrado,
         estoqueMinimoEfetivo: escolhida.estoqueMinimoEfetivo,
+        vendasPeriodo: escolhida.vendasPeriodo,
+        pedidosPeriodo: escolhida.pedidosPeriodo,
+        diasAnalise: _diasAnalise,
+        diasCobertura: _diasCobertura,
         fabricante: fabricantePorProduto[escolhida.produtoId],
         marca: marcaPorProduto[escolhida.produtoId],
       ));
@@ -1700,6 +1731,11 @@ class _LinhaItemState extends State<_LinhaItem> {
             child: Text(
               [
                 'Estoque atual: ${item.estoqueAtual}un',
+                if (item.diasAnalise != null)
+                  item.vendasPeriodo > 0
+                      ? 'Vendeu ${_formatarQtd(item.vendasPeriodo)}un em ${item.diasAnalise}d '
+                          '(${item.pedidosPeriodo} pedido${item.pedidosPeriodo == 1 ? '' : 's'})'
+                      : 'Sem venda em ${item.diasAnalise}d',
                 if (item.quantidadeACaminho > 0) 'A caminho: ${item.quantidadeACaminho}un (já descontado)',
                 if (item.quantidadeSugerida != null && item.quantidadeSugerida != item.quantidadePedida)
                   'Sugerido: ${item.quantidadeSugerida}un',
@@ -1707,6 +1743,15 @@ class _LinhaItemState extends State<_LinhaItem> {
               style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
             ),
           ),
+          if (item.faltaPeloRitmoDoPeriodo != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 40),
+              child: Text(
+                'No ritmo dos últimos ${item.diasAnalise}d, faltam ~${item.faltaPeloRitmoDoPeriodo}un '
+                'pra durar ${item.diasCobertura}d',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.orange.shade800),
+              ),
+            ),
           if (item.emFalta || item.acabaAntesDeChegar)
             Padding(
               padding: const EdgeInsets.only(left: 40),
