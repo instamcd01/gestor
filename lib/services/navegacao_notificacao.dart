@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../config/supabase_config.dart';
 import '../models/notificacao.dart';
@@ -93,6 +94,18 @@ Future<void> abrirNotificacao({required String tipo, String? entidadeId}) async 
       navegador.push(MaterialPageRoute(builder: (_) => DicaDetalheScreen(guia: guia)));
       return;
     }
+  }
+
+  // Aviso da equipe (cardápio do @lukz, robô da Hype): abre o link que vier no texto.
+  if (tipo == TipoNotificacao.avisoEquipe && entidadeId != null) {
+    try {
+      final linha = await supabase.from('notificacoes').select('mensagem').eq('id', entidadeId).maybeSingle();
+      final link = RegExp(r'https?://\S+').firstMatch((linha?['mensagem'] as String?) ?? '')?.group(0);
+      if (link != null) await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+    } catch (e) {
+      debugPrint('Erro ao abrir link do aviso da equipe: $e');
+    }
+    return;
   }
 
   // Chefe de gabinete: resumo e respostas ficam na conversa, com o campo de responder.

@@ -62,6 +62,8 @@ import '../widgets/estado_erro_lista.dart';
     case TipoNotificacao.chefeResumo:
     case TipoNotificacao.chefeResposta:
       return (Icons.support_agent, Colors.teal);
+    case TipoNotificacao.avisoEquipe:
+      return (Icons.campaign_outlined, Colors.purple);
     case TipoNotificacao.guiaRascunho:
       return (Icons.menu_book_outlined, Colors.blue);
     default:

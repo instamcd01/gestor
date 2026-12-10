@@ -45,6 +45,7 @@ class TipoNotificacao {
   static const socialErro = 'social_erro'; // Edge Function social-publicar
   static const chefeResumo = 'chefe_resumo'; // chefe_avisar: resumo diário do chefe de gabinete (só dono e gerente)
   static const chefeResposta = 'chefe_resposta'; // chefe_enviar_resposta: o chefe respondeu na conversa do app
+  static const avisoEquipe = 'aviso_equipe'; // equipe_avisar: cardápio do @lukz e robô da Hype (só dono e gerente)
   // cron food99-verificar-conexao (food99_verificar_conexao): app de lojista da 99 offline no horário da loja
   static const lojaDesconectada = 'marketplace_loja_desconectada';
   static const lojaReconectada = 'marketplace_loja_reconectada'; // fiscal_registrar_guia (guia do contador lida do e-mail pelo inari-fiscal)
