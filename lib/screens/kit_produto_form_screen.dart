@@ -234,6 +234,19 @@ class _KitProdutoFormScreenState extends State<KitProdutoFormScreen> {
               FormSection(
                 titulo: 'Identificação',
                 children: [
+                  if (_editando)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => GerenciarMidiasProdutoScreen(produtoId: widget.kitInicial!.id!),
+                          ),
+                        ),
+                        icon: const Icon(Icons.photo_library_outlined),
+                        label: const Text('Fotos do kit'),
+                      ),
+                    ),
                   if (widget.kitInicial?.codigoBarras != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
