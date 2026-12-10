@@ -23,7 +23,7 @@ class KitProdutoRepository {
 
     final componentesData = await supabase
         .from('kit_componentes')
-        .select('kit_id, componente_produto_id, quantidade, produtos:componente_produto_id(nome, preco, custo)')
+        .select('kit_id, componente_produto_id, quantidade, produtos:componente_produto_id(nome, preco, custo, especie)')
         .inFilter('kit_id', kitIds);
 
     final componentesPorKit = <String, List<ComponenteKit>>{};
@@ -36,6 +36,7 @@ class KitProdutoRepository {
         preco: (produtoComponente?['preco'] as num?)?.toDouble() ?? 0.0,
         custo: (produtoComponente?['custo'] as num?)?.toDouble() ?? 0.0,
         quantidade: (row['quantidade'] as num).toInt(),
+        especie: produtoComponente?['especie']?.toString(),
       ));
     }
 

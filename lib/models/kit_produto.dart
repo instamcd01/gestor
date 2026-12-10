@@ -9,12 +9,17 @@ class ComponenteKit {
   final double custo;
   final int quantidade;
 
+  /// Espécie do produto componente ('Gatos', 'Cães', 'Cães Pequenos'...) —
+  /// usada pra deduzir a espécie do pack de oferta do carrinho.
+  final String? especie;
+
   const ComponenteKit({
     required this.produtoId,
     required this.nome,
     required this.preco,
     required this.custo,
     required this.quantidade,
+    this.especie,
   });
 }
 
@@ -34,6 +39,15 @@ class KitProduto {
   bool ativo;
   bool exibirNoCatalogo;
   bool destacar;
+
+  /// Pack que só aparece no carrinho do site (`produtos.oferta_carrinho`):
+  /// 1 por pedido, nunca sozinho (regras no banco). Ligado, o banco força
+  /// `exibir_no_catalogo = false` — some da busca, WhatsApp e marketplaces.
+  bool ofertaCarrinho;
+
+  /// Título curto mostrado no carrinho (`produtos.oferta_titulo`); vazio =
+  /// usa o nome do kit.
+  String ofertaTitulo;
 
   /// EAN interno gerado automaticamente pelo banco na criação (faixa "2xxx",
   /// reservada pra uso interno/loja) — nunca editável aqui, só leitura. É o
@@ -65,6 +79,8 @@ class KitProduto {
     this.ativo = true,
     this.exibirNoCatalogo = true,
     this.destacar = false,
+    this.ofertaCarrinho = false,
+    this.ofertaTitulo = '',
     this.codigoBarras,
     this.estoqueDisponivel = 0,
     this.estoqueMinimo = 0,
@@ -87,6 +103,20 @@ class KitProduto {
   double get precoCheioCalculado =>
       componentes.fold(0.0, (soma, c) => soma + c.preco * c.quantidade);
 
+  /// Espécie do pack deduzida dos componentes — o carrinho só oferece pack
+  /// de gato pra quem tem produto de gato (e de cão pra cão). Só gato =
+  /// 'Gatos'; só cão = 'Cães'; os dois = 'Cães e Gatos'; sem espécie
+  /// conhecida = null (o carrinho só oferece quando o carrinho também é misto).
+  String? get especieDeduzida {
+    final temGato = componentes.any((c) => c.especie == 'Gatos');
+    final temCao = componentes.any((c) => c.especie == 'Cães' || c.especie == 'Cães Pequenos');
+    final ambos = componentes.any((c) => c.especie == 'Cães e Gatos');
+    if (ambos || (temGato && temCao)) return 'Cães e Gatos';
+    if (temGato) return 'Gatos';
+    if (temCao) return 'Cães';
+    return null;
+  }
+
   factory KitProduto.fromSupabase(Map<String, dynamic> row, {List<ComponenteKit> componentes = const []}) {
     return KitProduto(
       id: row['id'] as String?,
@@ -100,6 +130,8 @@ class KitProduto {
       ativo: row['ativo'] as bool? ?? true,
       exibirNoCatalogo: row['exibir_no_catalogo'] as bool? ?? true,
       destacar: row['destaque'] as bool? ?? false,
+      ofertaCarrinho: row['oferta_carrinho'] as bool? ?? false,
+      ofertaTitulo: row['oferta_titulo']?.toString() ?? '',
       codigoBarras: row['codigo_barras']?.toString(),
       componentes: componentes,
     );
@@ -120,6 +152,8 @@ class KitProduto {
       ativo: ativo,
       exibirNoCatalogo: exibirNoCatalogo,
       destacar: destacar,
+      ofertaCarrinho: ofertaCarrinho,
+      ofertaTitulo: ofertaTitulo,
       codigoBarras: codigoBarras,
       estoqueDisponivel: disponivel,
       estoqueMinimo: minimo,
@@ -143,6 +177,11 @@ class KitProduto {
       'ativo': ativo,
       'exibir_no_catalogo': exibirNoCatalogo,
       'destaque': destacar,
+      'oferta_carrinho': ofertaCarrinho,
+      'oferta_titulo': ofertaTitulo.trim().isEmpty ? null : ofertaTitulo.trim(),
+      // Espécie só é escrita no pack de oferta (é o filtro do carrinho);
+      // kit comum mantém a espécie que já tiver.
+      if (ofertaCarrinho) 'especie': especieDeduzida,
     };
   }
 }

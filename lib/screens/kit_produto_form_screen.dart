@@ -28,10 +28,12 @@ class _KitProdutoFormScreenState extends State<KitProdutoFormScreen> {
   final _precoController = TextEditingController();
   final _precoPromocionalController = TextEditingController();
   final _estoqueMinimoController = TextEditingController(text: '0');
+  final _ofertaTituloController = TextEditingController();
 
   bool _ativo = true;
   bool _destacar = false;
   bool _exibirNoCatalogo = true;
+  bool _ofertaCarrinho = false;
   bool _isLoading = false;
 
   List<ComponenteKit> _componentes = [];
@@ -56,6 +58,8 @@ class _KitProdutoFormScreenState extends State<KitProdutoFormScreen> {
       _ativo = inicial.ativo;
       _destacar = inicial.destacar;
       _exibirNoCatalogo = inicial.exibirNoCatalogo;
+      _ofertaCarrinho = inicial.ofertaCarrinho;
+      _ofertaTituloController.text = inicial.ofertaTitulo;
       _componentes = List.of(inicial.componentes);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -76,6 +80,7 @@ class _KitProdutoFormScreenState extends State<KitProdutoFormScreen> {
     _precoController.dispose();
     _precoPromocionalController.dispose();
     _estoqueMinimoController.dispose();
+    _ofertaTituloController.dispose();
     super.dispose();
   }
 
@@ -106,6 +111,7 @@ class _KitProdutoFormScreenState extends State<KitProdutoFormScreen> {
         preco: escolhido.precoPromocional ?? escolhido.preco,
         custo: escolhido.custo,
         quantidade: quantidade,
+        especie: escolhido.especie,
       );
       if (index != -1) {
         _componentes[index] = novoComponente;
@@ -165,8 +171,10 @@ class _KitProdutoFormScreenState extends State<KitProdutoFormScreen> {
       imagemUrl: widget.kitInicial?.imagemUrl ?? '',
       imagemUrlSecundaria: widget.kitInicial?.imagemUrlSecundaria,
       ativo: _ativo,
-      exibirNoCatalogo: _exibirNoCatalogo,
+      exibirNoCatalogo: _ofertaCarrinho ? false : _exibirNoCatalogo,
       destacar: _destacar,
+      ofertaCarrinho: _ofertaCarrinho,
+      ofertaTitulo: _ofertaTituloController.text,
       componentes: _componentes,
     );
 
@@ -366,9 +374,40 @@ class _KitProdutoFormScreenState extends State<KitProdutoFormScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Exibir no Catálogo'),
-                    value: _exibirNoCatalogo,
-                    onChanged: (v) => setState(() => _exibirNoCatalogo = v),
+                    subtitle: _ofertaCarrinho ? const Text('Pack de oferta não aparece no catálogo') : null,
+                    value: _ofertaCarrinho ? false : _exibirNoCatalogo,
+                    onChanged: _ofertaCarrinho ? null : (v) => setState(() => _exibirNoCatalogo = v),
                   ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Oferta do carrinho'),
+                    subtitle: const Text(
+                      'Aparece só no carrinho do site, como sugestão: 1 por pedido e nunca sozinho. '
+                      'Some da busca, do WhatsApp e dos marketplaces.',
+                    ),
+                    value: _ofertaCarrinho,
+                    onChanged: (v) => setState(() => _ofertaCarrinho = v),
+                  ),
+                  if (_ofertaCarrinho) ...[
+                    TextFormField(
+                      controller: _ofertaTituloController,
+                      decoration: const InputDecoration(
+                        labelText: 'Título no carrinho (opcional)',
+                        hintText: 'Ex.: 4 sachês Whiskas + petisco (o preço já aparece)',
+                        helperText: 'Vazio = usa o nome do kit',
+                      ),
+                      maxLength: 60,
+                    ),
+                    Builder(builder: (context) {
+                      final especie = KitProduto(nome: '', categoria: '', preco: 0, componentes: _componentes).especieDeduzida;
+                      return Text(
+                        especie == null
+                            ? 'Oferecido a qualquer carrinho com produtos de cão e de gato (componentes sem espécie).'
+                            : 'Oferecido a quem tem produto de ${especie == 'Gatos' ? 'gato' : especie == 'Cães' ? 'cão' : 'cão ou gato'} no carrinho.',
+                        style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
+                      );
+                    }),
+                  ],
                 ],
               ),
               const SizedBox(height: 24),

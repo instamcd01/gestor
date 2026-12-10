@@ -154,7 +154,9 @@ class _KitCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${kit.componentes.length} produto(s) no kit',
+                      kit.ofertaCarrinho
+                          ? '${kit.componentes.length} produto(s) • oferta do carrinho'
+                          : '${kit.componentes.length} produto(s) no kit',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                     ),
                     const SizedBox(height: 8),
