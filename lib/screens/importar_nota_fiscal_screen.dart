@@ -948,6 +948,23 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
         }
       }
     }
+    // Fracionados (ex: Capstar 1 comprimido da caixa com 6): não vêm na
+    // nota, mas o banco (trigger sincronizar_precos_fracionado_por_custo_pai)
+    // recalcula o custo deles = custo da caixa ÷ fator. Sem isto, a caixa
+    // aparecia em "custo subiu" e a unidade solta não (achado 11/12, Citavet).
+    // Fica de fora só quem tem preço automático pela margem-alvo e não foi
+    // editado à mão: esse o próprio banco já reajusta.
+    final paisComCustoNovo = Map.of(custoSubiu);
+    for (final filho in produtos.values) {
+      final pai = paisComCustoNovo[filho.fracionadoDeId];
+      final fator = filho.fatorFracionamento ?? 0;
+      if (pai == null || fator <= 0 || filho.id == null || custoSubiu.containsKey(filho.id)) continue;
+      final precoAutomatico = filho.margemAlvoFracionado != null && filho.preco == filho.precoCalculadoAutomatico;
+      if (precoAutomatico) continue;
+      final custoNovoFilho = double.parse((pai.depois / fator).toStringAsFixed(2));
+      if (custoNovoFilho <= filho.custo || !_custosDivergem(filho.custo, custoNovoFilho)) continue;
+      custoSubiu[filho.id!] = (nome: filho.nome, antes: filho.custo, depois: custoNovoFilho);
+    }
     try {
       final empresaId = context.read<AuthProvider>().empresaId;
       if (empresaId == null) throw StateError('Empresa não identificada.');
