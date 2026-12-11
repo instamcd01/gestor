@@ -344,6 +344,10 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
   /// quantidade/custo editados à mão ficam de fora do recálculo.
   void _marcarAlterada() => widget.alterada?.value = true;
 
+  /// Produtos cujo custo NÃO deve virar o da nota (bonificação com valor
+  /// simbólico), escolhidos no diálogo de confirmação.
+  Set<String> _manterCustoAtual = {};
+
   void _reaplicarFator(double novoFator) {
     final nfe = _nfe;
     if (nfe == null || novoFator <= 0) return;
@@ -841,6 +845,17 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
       return produto != null && _custosDivergem(produto.custo, i.custoUnitario);
     }).toList();
     final bonificacao = _ehBonificacao ? _custosMediosBonificacao(produtos) : null;
+    // Custo da nota abaixo da metade do atual: quase sempre item bonificado
+    // com valor simbólico no meio de uma nota normal (achado 11/12: Champ
+    // 6 sachês por R$ 3,55 baixou o custo de R$ 1,67 pra R$ 0,59 e
+    // contaminou a caixa; Sheba e Nutrisco iguais). Vem marcado pra manter.
+    final custoSuspeito = <String>{
+      // Nota marcada como bonificação já tem o cálculo próprio (custo médio).
+      if (!_ehBonificacao)
+      for (final i in itensComCustoDivergente)
+        if ((produtos[i.produtoId]?.custo ?? 0) > 0 && i.custoUnitario < produtos[i.produtoId]!.custo * 0.5) i.produtoId!,
+    };
+    _manterCustoAtual = {...custoSuspeito};
 
     // Vínculo produto↔fornecedor: busca de uma vez quais produtos casados já
     // têm vínculo com ESSE fornecedor, pra avisar quais serão criados agora
@@ -855,7 +870,7 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
     if (!mounted) return;
     final confirmou = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialogState) => AlertDialog(
         title: const Text('Confirmar importação'),
         content: SizedBox(
           width: double.maxFinite,
@@ -897,9 +912,11 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
                 ],
                 if (itensComCustoDivergente.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  Text('${itensComCustoDivergente.length} produto(s) terão o custo atualizado:', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  if (itensComCustoDivergente.length > custoSuspeito.length)
+                    Text('${itensComCustoDivergente.length - custoSuspeito.length} produto(s) terão o custo atualizado:',
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
-                  for (final item in itensComCustoDivergente)
+                  for (final item in itensComCustoDivergente.where((i) => !custoSuspeito.contains(i.produtoId)))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 2),
                       child: Text(
@@ -907,6 +924,31 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
                         style: const TextStyle(fontSize: 13),
                       ),
                     ),
+                  if (custoSuspeito.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text('Parece bonificação (custo da nota abaixo da metade do atual):',
+                        style: TextStyle(fontWeight: FontWeight.w600, color: Theme.of(ctx).colorScheme.error)),
+                    for (final item in itensComCustoDivergente.where((i) => custoSuspeito.contains(i.produtoId)))
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: _manterCustoAtual.contains(item.produtoId),
+                        onChanged: (v) => setDialogState(() {
+                          if (v == true) {
+                            _manterCustoAtual.add(item.produtoId!);
+                          } else {
+                            _manterCustoAtual.remove(item.produtoId);
+                          }
+                        }),
+                        title: Text(produtos[item.produtoId]?.nome ?? item.produtoId!, style: const TextStyle(fontSize: 13)),
+                        subtitle: Text(
+                          'Manter custo atual ${_moeda.format(produtos[item.produtoId]?.custo ?? 0)} '
+                          '(nota: ${_moeda.format(item.custoUnitario)})',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                  ],
                 ],
                 const SizedBox(height: 8),
                 if (nfe.parcelas.isNotEmpty)
@@ -921,7 +963,7 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Revisar de novo')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirmar')),
         ],
-      ),
+      )),
     );
     if (confirmou != true || !mounted) return;
 
@@ -999,6 +1041,7 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
       } else {
         for (final item in _itensResolvidos) {
           if (!item.casado || item.custoUnitario <= 0) continue;
+          if (_manterCustoAtual.contains(item.produtoId)) continue;
           final produto = produtos[item.produtoId];
           if (produto == null || !_custosDivergem(produto.custo, item.custoUnitario)) continue;
           produto.custo = item.custoUnitario;
@@ -1014,11 +1057,14 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
         final produtoFornecedorRepo = ProdutoFornecedorRepository();
         for (final item in _itensResolvidos) {
           if (!item.casado || item.custoUnitario <= 0) continue;
+          // Bonificação mantida: o custo do fornecedor (usado na sugestão de
+          // compra) também não pode virar o valor simbólico da nota.
+          final manter = _manterCustoAtual.contains(item.produtoId);
           await produtoFornecedorRepo.vincularDeEntrada(
             produtoId: item.produtoId!,
             fornecedorId: fornecedorId,
             empresaId: empresaId,
-            custoUnitario: item.custoUnitario,
+            custoUnitario: manter ? (produtos[item.produtoId]?.custo ?? item.custoUnitario) : item.custoUnitario,
           );
         }
 
@@ -1039,7 +1085,9 @@ class _ImportarNotaFiscalScreenState extends State<ImportarNotaFiscalScreen> {
             codigo: codigo,
             // Bonificação vem com custo 0 — vínculo novo nasce com o custo
             // do cadastro, não zerado (a sugestão de compra usa esse custo).
-            custoUnitarioFallback: item.custoUnitario > 0 ? item.custoUnitario : (produtos[item.produtoId]?.custo ?? 0),
+            custoUnitarioFallback: item.custoUnitario > 0 && !_manterCustoAtual.contains(item.produtoId)
+                ? item.custoUnitario
+                : (produtos[item.produtoId]?.custo ?? 0),
           );
         }
 
