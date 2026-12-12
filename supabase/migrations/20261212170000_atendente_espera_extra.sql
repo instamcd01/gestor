@@ -45,3 +45,26 @@ begin
   return least(v_seg, 17);                          -- 8 s do n8n + 17 = até 25 s no total
 end $$;
 revoke all on function public.whatsapp_atendente_espera_extra(uuid) from public, anon, authenticated;
+
+-- 12/12 (Lucas: "pode esperar 60 segundos"): substitui a versão acima. 8 s do n8n + 52 = 60 s sem mensagem nova;
+-- resposta curta a uma pergunta nossa ("sim", "pix", "3kg"), sem outras mensagens nos últimos 40 s = 8 + 12 = 20 s.
+create or replace function public.whatsapp_atendente_espera_extra(p_mensagem_id uuid)
+returns int language plpgsql stable security definer set search_path to 'public' as $$
+declare v_m record; v_txt text; v_resp_curta boolean;
+begin
+  select * into v_m from mensagens where id = p_mensagem_id;
+  if not found or v_m.direcao <> 'incoming' then return 0; end if;
+  if v_m.tipo not in ('text') then return 0; end if;
+  v_txt := lower(trim(coalesce(v_m.conteudo, '')));
+  v_resp_curta := length(v_txt) <= 25
+    and v_txt !~ '^((oi+|ol[aá]|opa|bom dia|boa tarde|boa noite|tudo bem|tudo bom|td bem|e a[ií]|boa|moço|moça)[\s!.,?]*)+$'
+    and v_txt !~ '(,|:|\.\.\.|\m(e|mas|que|pra|para|com|do|da|de|no|na|o|a|um|uma))$'
+    and coalesce((select o.conteudo ~ '\?[^?]{0,6}$' from mensagens o
+                   where o.conversa_id = v_m.conversa_id and o.direcao = 'outgoing'
+                     and o.created_at < v_m.created_at and o.created_at > v_m.created_at - interval '10 minutes'
+                   order by o.created_at desc limit 1), false)
+    and not exists (select 1 from mensagens m where m.conversa_id = v_m.conversa_id and m.direcao = 'incoming'
+                      and m.id <> v_m.id and m.created_at > v_m.created_at - interval '40 seconds' and m.created_at <= v_m.created_at);
+  return case when v_resp_curta then 12 else 52 end;
+end $$;
+revoke all on function public.whatsapp_atendente_espera_extra(uuid) from public, anon, authenticated;
