@@ -54,7 +54,7 @@ class PostSocial {
     this.externo = false,
   });
 
-  /// Reels vindo da função `social-reels-agenda` (`{id, titulo, quando, situacao, tipo, erro}`).
+  /// Reels vindo da função `social-reels-agenda` (`{id, titulo, quando, situacao, tipo, erro, video}`).
   factory PostSocial.doServidorDeVideos(Map<String, dynamic> r) {
     final situacao = r['situacao'] as String? ?? 'aprovado';
     final status = switch (situacao) {
@@ -68,7 +68,14 @@ class PostSocial {
       midiaTipo: 'video',
       quando: DateTime.parse(r['quando'] as String).toLocal(),
       externo: true,
-      canais: [PostCanal(id: r['id'] as String, canal: CanalSocial.reels, status: status, erro: r['erro'] as String?)],
+      canais: [
+        PostCanal(
+            id: r['id'] as String,
+            canal: CanalSocial.reels,
+            status: status,
+            erro: r['erro'] as String?,
+            midiaUrl: r['video'] as String?)
+      ],
     );
   }
 

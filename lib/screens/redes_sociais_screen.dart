@@ -82,6 +82,10 @@ class _RedesSociaisScreenState extends State<RedesSociaisScreen> {
 
   Future<void> _abrir(PostSocial post) async {
     if (post.externo) {
+      // Reels do servidor de vídeos: abre o vídeo; mudar horário ou trocar é pelo Claude.
+      final video = post.midiaUrl;
+      if (video != null && await launchUrl(Uri.parse(video), mode: LaunchMode.externalApplication)) return;
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content:
             Text('Reels agendado pelo servidor de vídeos. Ele publica sozinho no horário; pra mudar, peça ao Claude.'),

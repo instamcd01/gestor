@@ -9,7 +9,10 @@ const SEGREDO = Deno.env.get("HYPE_APROVACAO_SEGREDO") ?? "";
 // Só o que vai sair ou já saiu. 'aguardando'/'refazer'/'ajustando' ainda dependem de aprovação no WhatsApp.
 const MOSTRAR = new Set(["aprovado", "musica", "publicado", "erro"]);
 
-type Item = { id: string; titulo?: string; quando: string; situacao: string; tipo?: string; erro?: string; storyDe?: string };
+type Item = {
+  id: string; titulo?: string; quando: string; situacao: string; tipo?: string; erro?: string; storyDe?: string;
+  video?: string; // link assinado do vídeo (o motor manda desde 15/12)
+};
 
 Deno.serve(async (req) => {
   const auth = req.headers.get("Authorization") ?? "";
@@ -40,6 +43,7 @@ Deno.serve(async (req) => {
       situacao: i.situacao,
       tipo: i.tipo ?? "reels",
       erro: i.erro ?? null,
+      video: i.video ?? null,
     }));
   return Response.json(itens);
 });
