@@ -4,9 +4,13 @@ class CanalSocial {
   static const feed = 'feed';
   static const status = 'status';
 
+  /// Reels do servidor de vídeos (motor da Hype): só aparece na agenda, quem publica é ele.
+  static const reels = 'reels';
+
   static String rotulo(String canal) => switch (canal) {
         stories => 'Story',
         feed => 'Feed',
+        reels => 'Reels',
         _ => 'Status do WhatsApp',
       };
 }
@@ -20,7 +24,8 @@ class PostCanal {
   final String? erro;
   final DateTime? publicadoEm;
 
-  const PostCanal({required this.id, required this.canal, required this.status, this.midiaUrl, this.erro, this.publicadoEm});
+  const PostCanal(
+      {required this.id, required this.canal, required this.status, this.midiaUrl, this.erro, this.publicadoEm});
 }
 
 /// Um post da agenda: as linhas do mesmo `grupo_id` (story, feed, status).
@@ -35,6 +40,9 @@ class PostSocial {
   final DateTime? quando;
   final List<PostCanal> canais;
 
+  /// Agendado fora do Gestor (Reels do servidor de vídeos): só consulta, não edita nem aprova aqui.
+  final bool externo;
+
   const PostSocial({
     required this.grupoId,
     required this.titulo,
@@ -43,7 +51,26 @@ class PostSocial {
     this.midiaTipo = 'imagem',
     this.midiasExtra = const [],
     this.quando,
+    this.externo = false,
   });
+
+  /// Reels vindo da função `social-reels-agenda` (`{id, titulo, quando, situacao, tipo, erro}`).
+  factory PostSocial.doServidorDeVideos(Map<String, dynamic> r) {
+    final situacao = r['situacao'] as String? ?? 'aprovado';
+    final status = switch (situacao) {
+      'publicado' => 'publicado',
+      'erro' => 'erro',
+      _ => 'aprovado',
+    };
+    return PostSocial(
+      grupoId: 'reels:${r['id']}',
+      titulo: r['titulo'] as String? ?? 'Reels',
+      midiaTipo: 'video',
+      quando: DateTime.parse(r['quando'] as String).toLocal(),
+      externo: true,
+      canais: [PostCanal(id: r['id'] as String, canal: CanalSocial.reels, status: status, erro: r['erro'] as String?)],
+    );
+  }
 
   static List<PostSocial> agrupar(Iterable<Map<String, dynamic>> linhas) {
     final grupos = <String, List<Map<String, dynamic>>>{};
@@ -80,6 +107,7 @@ class PostSocial {
 
   bool get video => midiaTipo == 'video';
   String? get midiaUrl => canais.map((c) => c.midiaUrl).firstWhere((u) => u != null, orElse: () => null);
+
   /// Todas as imagens, na ordem em que saem (a do carrossel começa pela capa do feed).
   List<String> get imagens {
     if (midiasExtra.isEmpty) return [if (midiaUrl != null) midiaUrl!];
@@ -98,8 +126,8 @@ class PostSocial {
   bool get editavel => canais.any((c) => const ['pendente_aprovacao', 'aprovado', 'erro'].contains(c.status));
 
   /// O dia está garantido: vai ou já foi pro Instagram.
-  bool get garanteODia =>
-      canais.any((c) => c.canal != CanalSocial.status && const ['aprovado', 'publicando', 'publicado'].contains(c.status));
+  bool get garanteODia => canais
+      .any((c) => c.canal != CanalSocial.status && const ['aprovado', 'publicando', 'publicado'].contains(c.status));
 
   /// Resumo do post, pelo que mais pede atenção.
   String get situacao {

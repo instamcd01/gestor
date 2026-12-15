@@ -53,8 +53,9 @@ class _RedesSociaisScreenState extends State<RedesSociaisScreen> {
 
   Future<void> _carregar() async {
     try {
-      final (posts, publicados, ideias, config, datas) = await (
+      final (posts, reels, publicados, ideias, config, datas) = await (
         _repo.agenda(),
+        _repo.reelsAgendados(),
         _repo.publicados(),
         _repo.ideias(),
         _repo.config(),
@@ -63,7 +64,7 @@ class _RedesSociaisScreenState extends State<RedesSociaisScreen> {
       ).wait;
       if (!mounted) return;
       setState(() {
-        _posts = posts;
+        _posts = [...posts, ...reels]..sort((a, b) => a.quando!.compareTo(b.quando!));
         _publicados = publicados;
         _ideias = ideias;
         _config = config;
@@ -80,6 +81,13 @@ class _RedesSociaisScreenState extends State<RedesSociaisScreen> {
       DateTime(dia.year, dia.month, dia.day, _config?.hora ?? 11, _config?.minuto ?? 0);
 
   Future<void> _abrir(PostSocial post) async {
+    if (post.externo) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content:
+            Text('Reels agendado pelo servidor de vídeos. Ele publica sozinho no horário; pra mudar, peça ao Claude.'),
+      ));
+      return;
+    }
     await mostrarPostSocial(context, post);
     _carregar();
   }
@@ -182,7 +190,8 @@ class _RedesSociaisScreenState extends State<RedesSociaisScreen> {
         Card(
           child: ListTile(
             leading: const Icon(Icons.rate_review_outlined),
-            title: Text(pendentes.length == 1 ? '1 post esperando seu ok' : '${pendentes.length} posts esperando seu ok'),
+            title:
+                Text(pendentes.length == 1 ? '1 post esperando seu ok' : '${pendentes.length} posts esperando seu ok'),
             subtitle: const Text('Sem o seu ok eles não vão ao ar.'),
             trailing: FilledButton(onPressed: () => _aprovarTodos(pendentes), child: const Text('Ver')),
             onTap: () => _aprovarTodos(pendentes),
@@ -259,7 +268,8 @@ class _RedesSociaisScreenState extends State<RedesSociaisScreen> {
             color: teve ? cores.primary : cores.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(6),
           ),
-          child: Text('${d.day}', style: TextStyle(fontSize: 10, color: teve ? cores.onPrimary : cores.onSurfaceVariant)),
+          child:
+              Text('${d.day}', style: TextStyle(fontSize: 10, color: teve ? cores.onPrimary : cores.onSurfaceVariant)),
         ),
       ),
     );
@@ -372,7 +382,8 @@ class _RedesSociaisScreenState extends State<RedesSociaisScreen> {
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: AvisoBanner(
-              tipo: TipoAviso.erro, texto: 'O Instagram não respondeu na última leitura: ${_config!.erroSincronizacao}'),
+              tipo: TipoAviso.erro,
+              texto: 'O Instagram não respondeu na última leitura: ${_config!.erroSincronizacao}'),
         ),
       Card(
         child: Padding(

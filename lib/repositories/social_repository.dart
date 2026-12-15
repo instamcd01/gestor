@@ -14,7 +14,8 @@ class SugestaoSocial {
   final String? imagemUrl;
   final String tema; // guardado em posts_conteudo.tema, pra não repetir dica
 
-  const SugestaoSocial({required this.chamada, required this.texto, required this.tema, this.produtoId, this.imagemUrl});
+  const SugestaoSocial(
+      {required this.chamada, required this.texto, required this.tema, this.produtoId, this.imagemUrl});
 }
 
 /// Agenda das redes sociais (`posts_conteudo`, uma linha por canal). Quem publica
@@ -33,6 +34,19 @@ class SocialRepository {
         .order('agendado_para')
         .limit(600);
     return PostSocial.agrupar((data as List).cast<Map<String, dynamic>>());
+  }
+
+  /// Reels agendados no servidor de vídeos (motor da Hype), só pra mostrar na agenda.
+  /// Falha ou loja sem servidor de vídeos: lista vazia (a agenda continua servindo).
+  Future<List<PostSocial>> reelsAgendados() async {
+    try {
+      final r = await supabase.functions.invoke('social-reels-agenda');
+      final dados = r.data;
+      if (dados is! List) return [];
+      return [for (final i in dados.cast<Map<String, dynamic>>()) PostSocial.doServidorDeVideos(i)];
+    } catch (_) {
+      return [];
+    }
   }
 
   Future<PostSocial?> buscar(String grupoId) async {
@@ -54,7 +68,8 @@ class SocialRepository {
   }
 
   Future<List<PostInstagram>> publicados() async {
-    final data = await supabase.from('social_instagram_posts').select().order('publicado_em', ascending: false).limit(200);
+    final data =
+        await supabase.from('social_instagram_posts').select().order('publicado_em', ascending: false).limit(200);
     return (data as List).map((r) => PostInstagram.fromSupabase(r as Map<String, dynamic>)).toList();
   }
 
@@ -94,7 +109,8 @@ class SocialRepository {
   Future<String> subirMidia(Uint8List bytes, {required String empresaId, required bool video}) async {
     final caminho = '$empresaId/social/${const Uuid().v4()}.${video ? 'mp4' : 'jpg'}';
     final storage = supabase.storage.from(_bucket);
-    await storage.uploadBinary(caminho, bytes, fileOptions: FileOptions(contentType: video ? 'video/mp4' : 'image/jpeg'));
+    await storage.uploadBinary(caminho, bytes,
+        fileOptions: FileOptions(contentType: video ? 'video/mp4' : 'image/jpeg'));
     return storage.getPublicUrl(caminho);
   }
 
@@ -204,7 +220,8 @@ class SocialRepository {
   Future<List<SugestaoSocial>> sugerir(int quantidade) async {
     if (quantidade <= 0) return [];
     final (produtos, dicas, usadas) = await (
-      supabase.rpc('social_sugerir_produtos', params: {'p_limite': 60}).then((r) => (r as List).cast<Map<String, dynamic>>()),
+      supabase.rpc('social_sugerir_produtos',
+          params: {'p_limite': 60}).then((r) => (r as List).cast<Map<String, dynamic>>()),
       supabase
           .from('conteudos_guia')
           .select('id, titulo, resposta_curta')
@@ -226,7 +243,8 @@ class SocialRepository {
   static List<SugestaoSocial> montarSugestoes(
       int quantidade, List<Map<String, dynamic>> produtos, List<Map<String, dynamic>> dicas) {
     // Remédio não entra sozinho na propaganda, e granel não tem foto que represente.
-    final naoServe = RegExp(r'granel|antipulga|verm[ií]f|farm[aá]c|medica|rem[eé]dio|antibi|comprimido', caseSensitive: false);
+    final naoServe =
+        RegExp(r'granel|antipulga|verm[ií]f|farm[aá]c|medica|rem[eé]dio|antibi|comprimido', caseSensitive: false);
     final fila = [
       for (final p in produtos)
         if (!naoServe.hasMatch('${p['nome']} ${p['categoria']}')) p,
