@@ -64,7 +64,7 @@ class CampanhaAtivacaoRepository {
   Future<void> arquivar(String campanhaId) async {
     await supabase
         .from('campanhas_ativacao')
-        .update({'deleted_at': DateTime.now().toIso8601String()}).eq('id', campanhaId);
+        .update({'deleted_at': DateTime.now().toUtc().toIso8601String()}).eq('id', campanhaId);
   }
 
   /// Salva o corpo da mensagem (sem a saudação) como padrão da campanha —
@@ -151,7 +151,7 @@ class CampanhaAtivacaoRepository {
   /// sobre canal de disparo em massa).
   Future<void> marcarEnviados(List<String> contatoIds) async {
     if (contatoIds.isEmpty) return;
-    await supabase.from('campanha_contatos').update({'enviado_em': DateTime.now().toIso8601String()}).inFilter(
+    await supabase.from('campanha_contatos').update({'enviado_em': DateTime.now().toUtc().toIso8601String()}).inFilter(
         'id', contatoIds);
   }
 
@@ -160,7 +160,7 @@ class CampanhaAtivacaoRepository {
   Future<void> marcarEnviado(String contatoId, bool enviado) async {
     await supabase
         .from('campanha_contatos')
-        .update({'enviado_em': enviado ? DateTime.now().toIso8601String() : null}).eq('id', contatoId);
+        .update({'enviado_em': enviado ? DateTime.now().toUtc().toIso8601String() : null}).eq('id', contatoId);
   }
 
   /// Prévia de clientes que batem com os critérios escolhidos na tela de

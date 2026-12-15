@@ -164,37 +164,91 @@ class _CampanhasAtivacaoScreenState extends State<CampanhasAtivacaoScreen> {
                 ],
               );
             }
-            return ListView.separated(
+            // 3 grupos (decisão do Lucas, 15/12): as que rodam sozinhas o
+            // ano todo, as que têm data (sazonais/pontuais) e, no fim, o
+            // atalho pras encerradas (arquivadas).
+            final automaticas = itens.where(_ehAutomatica).toList();
+            final comData = itens.where((c) => !_ehAutomatica(c)).toList();
+            return ListView(
               padding: const EdgeInsets.all(12),
-              itemCount: itens.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (context, i) {
-                final c = itens[i];
-                return Card(
+              children: [
+                if (automaticas.isNotEmpty) ...[
+                  _tituloGrupo(context, 'Automáticas', 'Rodam sozinhas o ano todo'),
+                  for (final c in automaticas) _cartao(c),
+                ],
+                if (comData.isNotEmpty) ...[
+                  _tituloGrupo(context, 'Com data', 'Sazonais e pontuais: arquive quando acabar'),
+                  for (final c in comData) _cartao(c),
+                ],
+                const SizedBox(height: 8),
+                Card(
                   child: ListTile(
-                    title: Text(c.nome),
-                    subtitle: c.descricao != null ? Text(c.descricao!) : null,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(DateFormat('dd/MM/yyyy').format(c.criadoEm.toLocal())),
-                        IconButton(
-                          icon: const Icon(Icons.archive_outlined),
-                          tooltip: 'Arquivar campanha',
-                          onPressed: () => _arquivarCampanha(c),
-                        ),
-                      ],
-                    ),
+                    leading: const Icon(Icons.archive_outlined),
+                    title: const Text('Encerradas'),
+                    subtitle: const Text('Campanhas arquivadas, com o histórico guardado'),
+                    trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
                       await Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => CampanhaDetalheScreen(campanha: c)),
+                        MaterialPageRoute(builder: (_) => const CampanhasArquivadasScreen()),
                       );
                       if (mounted) _recarregar();
                     },
                   ),
-                );
-              },
+                ),
+                const SizedBox(height: 80),
+              ],
             );
+          },
+        ),
+      ),
+    );
+  }
+
+  static const _origensAutomaticas = {
+    'carrinho_abandonado',
+    'prontos_recompra',
+    'segunda_chance_recompra',
+    'reativacao_geral',
+  };
+
+  bool _ehAutomatica(CampanhaAtivacao c) => _origensAutomaticas.contains(c.origemSistema) || c.envioAutomatico;
+
+  Widget _tituloGrupo(BuildContext context, String titulo, String dica) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titulo, style: Theme.of(context).textTheme.titleMedium),
+          Text(dica, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+
+  Widget _cartao(CampanhaAtivacao c) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Card(
+        child: ListTile(
+          title: Text(c.nome),
+          subtitle: c.descricao != null ? Text(c.descricao!) : null,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(DateFormat('dd/MM/yyyy').format(c.criadoEm.toLocal())),
+              IconButton(
+                icon: const Icon(Icons.archive_outlined),
+                tooltip: 'Arquivar campanha',
+                onPressed: () => _arquivarCampanha(c),
+              ),
+            ],
+          ),
+          onTap: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => CampanhaDetalheScreen(campanha: c)),
+            );
+            if (mounted) _recarregar();
           },
         ),
       ),
