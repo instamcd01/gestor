@@ -31,7 +31,7 @@ class _CadastroPetScreenState extends State<CadastroPetScreen> {
 
   void _salvarPet() {
     final nascimento = ClienteValidators.parseData(_nascimento.text);
-    if (!_formKey.currentState!.validate() || nascimento == null || _especieSelecionada == null) return;
+    if (!_formKey.currentState!.validate() || _especieSelecionada == null) return;
 
     final pet = Pet(
       id: Uuid().v4(),

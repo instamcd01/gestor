@@ -46,7 +46,8 @@ class _EditarPetScreenState extends State<EditarPetScreen> {
     _vacinado = pet.vacinado;
     _castrado = pet.castrado;
     _imagemUrl = pet.imagemUrl;
-    _especieSelecionada = pet.especie;
+    // pet sem espécie (ex.: criado pelo Ensaio de Natal) não pode virar valor fora da lista: o dropdown quebra
+    _especieSelecionada = _especiesDisponiveis.contains(pet.especie) ? pet.especie : null;
     _porteSelecionado = pet.porte.isNotEmpty ? pet.porte : null;
   }
 
@@ -63,7 +64,7 @@ class _EditarPetScreenState extends State<EditarPetScreen> {
 
   void _salvar() {
     final nascimento = ClienteValidators.parseData(_nascimento.text);
-    if (!_formKey.currentState!.validate() || nascimento == null || _especieSelecionada == null) return;
+    if (!_formKey.currentState!.validate() || _especieSelecionada == null) return;
 
     final petAtualizado = Pet(
       id: widget.pet.id,
@@ -78,6 +79,7 @@ class _EditarPetScreenState extends State<EditarPetScreen> {
       alergias: _alergias.text.trim(),
       observacoes: _observacoes.text.trim(),
       imagemUrl: _imagemUrl,
+      metadata: widget.pet.metadata,
     );
 
     Navigator.pop(context, petAtualizado);
