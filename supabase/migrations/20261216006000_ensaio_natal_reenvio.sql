@@ -1,4 +1,4 @@
--- Ensaio: erro passageiro da Meta (#131000 / HTTP 5xx) tenta de novo até 3x (30 s, 60 s, 90 s) antes de alertar.
+-- Ensaio: reenvia só quando a requisição nem chegou na Meta (erro de rede), até 3x. O erro #131000 NÃO reenvia: a Meta às vezes entrega mesmo respondendo 500 (gerou duplicadas no teste de 15/12).
 alter table public.whatsapp_envios_pendentes add column if not exists tentativas int not null default 0;
 
 create or replace function public.ensaio_natal_envio_ok(p_id uuid, p_wamid text, p_erro text default null)
@@ -8,7 +8,7 @@ begin
   select * into w from whatsapp_envios_pendentes where id = p_id;
   if not found then return; end if;
   if p_erro is not null then
-    if (p_erro ~ '131000|HTTP 5\d\d|ECONN|timeout') and w.tentativas < 3 then
+    if (p_erro ~ 'ECONNREFUSED|ENOTFOUND|ECONNRESET|ETIMEDOUT') and w.tentativas < 3 then
       update whatsapp_envios_pendentes set tentativas = tentativas + 1,
         enviar_apos = now() + make_interval(secs => 30 * (w.tentativas + 1)) where id = p_id;
       return;
