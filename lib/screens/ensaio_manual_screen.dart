@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/supabase_config.dart';
+import '../utils/copiar_imagem.dart';
 
 /// Ensaio de Natal MANUAL (17/12): o Lucas anexa a foto do pet (e, se quiser, a da
 /// pessoa), põe o nome e o telefone; o robô do PC gera os cenários (limpa em alta +
@@ -637,6 +638,29 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
     );
   }
 
+  /// 17/12: baixa as selecionadas (ou todas) numa pasta e copia os arquivos; no WhatsApp, Ctrl+V cola todas juntas.
+  Future<void> _copiarTodas(String campo) async {
+    final e = _e!;
+    final msg = ScaffoldMessenger.of(context);
+    final cenas = (_sel.isNotEmpty ? _selOrdenada : e.ordenar(e.cenas)).where((c) => e.fotos[c]?[campo] != null).toList();
+    if (cenas.isEmpty) return;
+    msg.showSnackBar(SnackBar(content: Text('Baixando ${cenas.length} foto${cenas.length > 1 ? 's' : ''}…')));
+    final sufixo = campo == 'previa_link' ? 'prévias' : 'sem marca';
+    final pasta = await baixarECopiarImagens('${e.petNome} - ${_tel(e.telefone)} - $sufixo',
+        {for (final c in cenas) e.rotulo(c).replaceAll(' · ', ' - '): e.fotos[c]![campo] as String});
+    if (!mounted) return;
+    msg.hideCurrentSnackBar();
+    if (pasta == null) {
+      msg.showSnackBar(const SnackBar(content: Text('Não deu pra copiar aqui (só no app do Windows). Use a lupa de cada foto pra baixar.')));
+      return;
+    }
+    msg.showSnackBar(SnackBar(
+      duration: const Duration(seconds: 10),
+      content: Text('${cenas.length} foto${cenas.length > 1 ? 's copiadas' : ' copiada'}! Na conversa do WhatsApp, aperte Ctrl+V.'),
+      action: SnackBarAction(label: 'Abrir pasta', onPressed: () => abrirPasta(pasta)),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final e = _e;
@@ -648,14 +672,25 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
       appBar: AppBar(
         title: Text('${e.petNome} · ${_tel(e.telefone)}'),
         actions: [
+          if (e.cenas.any((c) => e.fotos[c]?['previa_link'] != null))
+            TextButton.icon(
+              icon: const Icon(Icons.copy_all),
+              label: Text(n == 0 ? 'Copiar todas as prévias' : 'Copiar $n prévia${n > 1 ? 's' : ''}'),
+              onPressed: () => _copiarTodas('previa_link'),
+            ),
           PopupMenuButton<String>(
             onSelected: (v) => switch (v) {
+              'copiar_limpas' => _copiarTodas('limpa_link'),
               'refazer' => _refazer(),
               'entregar' => _entregarDireto(),
               'cancelar' => _cancelar(),
               _ => null,
             },
             itemBuilder: (_) => [
+              if (e.cenas.any((c) => e.fotos[c]?['limpa_link'] != null))
+                PopupMenuItem(
+                    value: 'copiar_limpas',
+                    child: Text(n == 0 ? 'Copiar todas sem marca (pra entregar)' : 'Copiar as $n selecionadas sem marca (pra entregar)')),
               if (podeAgir) const PopupMenuItem(value: 'refazer', child: Text('Gerar de novo (selecionadas ou com erro)')),
               if (e.emAberto && !e.gerando && (n > 0 || e.escolhidas.isNotEmpty))
                 const PopupMenuItem(value: 'entregar', child: Text('Entregar sem Pix (pago por fora)')),
