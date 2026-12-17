@@ -11,6 +11,7 @@ import '../widgets/aviso_banner.dart';
 import '../widgets/estado_erro_lista.dart';
 import '../widgets/imagens_post_social.dart';
 import 'completar_semana_screen.dart';
+import 'ensaio_manual_screen.dart';
 import 'post_social_detalhe.dart';
 import 'post_social_novo_screen.dart';
 
@@ -130,6 +131,12 @@ class _RedesSociaisScreenState extends State<RedesSociaisScreen> {
         appBar: AppBar(
           title: const Text('Redes Sociais'),
           actions: [
+            // Ensaio de Natal manual (17/12, temporário: tirar depois do Natal)
+            TextButton.icon(
+              icon: const Icon(Icons.auto_awesome),
+              label: const Text('Ensaio manual'),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EnsaioManualScreen())),
+            ),
             if (_config != null) IconButton(icon: const Icon(Icons.tune), tooltip: 'Ajustes', onPressed: _ajustes),
           ],
           bottom: const TabBar(tabs: [Tab(text: 'Calendário'), Tab(text: 'Ideias'), Tab(text: 'Resultados')]),
