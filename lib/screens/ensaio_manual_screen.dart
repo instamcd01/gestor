@@ -52,7 +52,7 @@ class EnsaioManual {
         erro = m['erro'],
         resultados = Map<String, dynamic>.from(m['resultados'] ?? {}),
         temPessoa = m['tutor_media_id'] != null,
-        criadoEm = DateTime.parse(m['created_at']).toLocal();
+        criadoEm = DateTime.parse(m['convidado_em']).toLocal();
 
   Map<String, dynamic> get fotos => Map<String, dynamic>.from(resultados['fotos'] ?? {});
   List<String> _lista(String k) => List<String>.from(resultados[k] ?? const []);
@@ -82,7 +82,7 @@ class EnsaioManual {
 }
 
 class _Repo {
-  static const _cols = 'id, telefone, pet_nome, status, valor, erro, resultados, tutor_media_id, created_at';
+  static const _cols = 'id, telefone, pet_nome, status, valor, erro, resultados, tutor_media_id, convidado_em';
 
   Future<List<EnsaioManual>> listar() async {
     final desde = DateTime.now().subtract(const Duration(days: 7)).toUtc().toIso8601String();
@@ -91,8 +91,8 @@ class _Repo {
         .select(_cols)
         .eq('tipo', 'manual')
         .neq('status', 'recusado')
-        .gte('created_at', desde)
-        .order('created_at', ascending: false);
+        .gte('convidado_em', desde)
+        .order('convidado_em', ascending: false);
     return rows.map((r) => EnsaioManual.fromMap(r)).toList();
   }
 
