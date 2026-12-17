@@ -672,18 +672,6 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
       appBar: AppBar(
         title: Text('${e.petNome} · ${_tel(e.telefone)}'),
         actions: [
-          if (e.cenas.any((c) => e.fotos[c]?['previa_link'] != null))
-            TextButton.icon(
-              icon: const Icon(Icons.copy_all),
-              label: Text(n == 0 ? 'Copiar todas as prévias' : 'Copiar $n prévia${n > 1 ? 's' : ''}'),
-              onPressed: () => _copiarTodas('previa_link'),
-            ),
-          if (e.cenas.any((c) => e.fotos[c]?['limpa_link'] != null))
-            TextButton.icon(
-              icon: const Icon(Icons.hd_outlined),
-              label: Text(n == 0 ? 'Copiar todas em alta' : 'Copiar $n em alta'),
-              onPressed: () => _copiarTodas('limpa_link'),
-            ),
           PopupMenuButton<String>(
             onSelected: (v) => switch (v) {
               'refazer' => _refazer(),
@@ -723,6 +711,23 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
                 }),
               ),
             ),
+            if (e.cenas.any((c) => e.fotos[c]?['previa_link'] != null))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(spacing: 10, runSpacing: 8, children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.copy_all),
+                    label: Text(n == 0 ? 'Copiar todas as prévias' : 'Copiar $n prévia${n > 1 ? 's' : ''}'),
+                    onPressed: () => _copiarTodas('previa_link'),
+                  ),
+                  if (e.cenas.any((c) => e.fotos[c]?['limpa_link'] != null))
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.hd_outlined),
+                      label: Text(n == 0 ? 'Copiar todas em alta' : 'Copiar $n em alta'),
+                      onPressed: () => _copiarTodas('limpa_link'),
+                    ),
+                ]),
+              ),
             const SizedBox(height: 8),
             GridView.count(
               crossAxisCount: larg > 900 ? 4 : larg > 600 ? 3 : 2,
