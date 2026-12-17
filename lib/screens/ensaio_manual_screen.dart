@@ -530,9 +530,15 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
               padding: const EdgeInsets.all(8),
               child: Row(children: [
                 Expanded(child: Text('${_e!.rotulo(cena)} (alta, sem marca)')),
+                // cliente que fala pelo WhatsApp pessoal (sem conversa no número da loja): baixa e manda à mão
+                TextButton.icon(
+                  icon: const Icon(Icons.download_outlined),
+                  label: const Text('Baixar prévia (com marca)'),
+                  onPressed: () => launchUrl(Uri.parse(f['previa_link']), mode: LaunchMode.externalApplication),
+                ),
                 TextButton.icon(
                   icon: const Icon(Icons.download),
-                  label: const Text('Baixar'),
+                  label: const Text('Baixar sem marca'),
                   onPressed: () => launchUrl(Uri.parse(f['limpa_link']), mode: LaunchMode.externalApplication),
                 ),
                 TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar')),
