@@ -23,6 +23,17 @@ const _cenas = <String, (int, String)>{
   'gorro': (6, 'Foto de perfil (gorro)'),
 };
 
+/// Pose sob medida (fora dos 6, ex.: "rosto"): número 7 e o nome do estilo.
+String _rotulo(String c) {
+  final k = _cenas[c];
+  if (k != null) return '${k.$1} · ${k.$2}';
+  final n = c.replaceAll('_', ' ');
+  return '7 · ${n.isEmpty ? c : n[0].toUpperCase() + n.substring(1)}';
+}
+
+List<String> _ordenar(Iterable<String> s) =>
+    [..._cenas.keys.where(s.contains), ...(s.where((c) => !_cenas.containsKey(c)).toList()..sort())];
+
 double? _valor(int n) => n <= 0 ? null : n == 1 ? 9.90 : n <= 3 ? 19.90 : 34.90;
 String _reais(double v) => 'R\$ ${v.toStringAsFixed(2).replaceAll('.', ',')}';
 
@@ -67,7 +78,7 @@ class EnsaioManual {
   List<String> get cenas {
     final s = {...pendentes, ...fotos.keys};
     if (s.isEmpty) s.addAll(temPessoa ? _cenas.keys : ['cenario', 'noel', 'treno', 'gorro']);
-    return _cenas.keys.where(s.contains).toList();
+    return _ordenar(s);
   }
 
   String get statusTexto => switch (status) {
@@ -390,8 +401,8 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
     if (mounted) setState(() => _ocupado = false);
   }
 
-  List<String> get _selOrdenada => _cenas.keys.where(_sel.contains).toList();
-  String _nomes(List<String> l) => l.map((c) => '${_cenas[c]!.$1} ${_cenas[c]!.$2}').join(', ');
+  List<String> get _selOrdenada => _ordenar(_sel);
+  String _nomes(List<String> l) => l.map(_rotulo).join(', ');
 
   Future<bool> _confirmar(String titulo, String texto, String botao, {Widget? extra}) async =>
       await showDialog<bool>(
@@ -478,7 +489,7 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
             Padding(
               padding: const EdgeInsets.all(8),
               child: Row(children: [
-                Expanded(child: Text('${_cenas[cena]!.$1} · ${_cenas[cena]!.$2} (alta, sem marca)')),
+                Expanded(child: Text('${_rotulo(cena)} (alta, sem marca)')),
                 TextButton.icon(
                   icon: const Icon(Icons.download),
                   label: const Text('Baixar'),
@@ -536,7 +547,7 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
               color: Colors.black54,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               child: Text(
-                '${_cenas[cena]!.$1} · ${_cenas[cena]!.$2}${marcas.isEmpty ? '' : '\n${marcas.join(' · ')}'}',
+                '${_rotulo(cena)}${marcas.isEmpty ? '' : '\n${marcas.join(' · ')}'}',
                 style: const TextStyle(color: Colors.white, fontSize: 12),
               ),
             ),
