@@ -645,7 +645,7 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
     final cenas = (_sel.isNotEmpty ? _selOrdenada : e.ordenar(e.cenas)).where((c) => e.fotos[c]?[campo] != null).toList();
     if (cenas.isEmpty) return;
     msg.showSnackBar(SnackBar(content: Text('Baixando ${cenas.length} foto${cenas.length > 1 ? 's' : ''}…')));
-    final sufixo = campo == 'previa_link' ? 'prévias' : 'sem marca';
+    final sufixo = campo == 'previa_link' ? 'prévias' : 'em alta';
     final pasta = await baixarECopiarImagens('${e.petNome} - ${_tel(e.telefone)} - $sufixo',
         {for (final c in cenas) e.rotulo(c).replaceAll(' · ', ' - '): e.fotos[c]![campo] as String});
     if (!mounted) return;
@@ -678,19 +678,20 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
               label: Text(n == 0 ? 'Copiar todas as prévias' : 'Copiar $n prévia${n > 1 ? 's' : ''}'),
               onPressed: () => _copiarTodas('previa_link'),
             ),
+          if (e.cenas.any((c) => e.fotos[c]?['limpa_link'] != null))
+            TextButton.icon(
+              icon: const Icon(Icons.hd_outlined),
+              label: Text(n == 0 ? 'Copiar todas em alta' : 'Copiar $n em alta'),
+              onPressed: () => _copiarTodas('limpa_link'),
+            ),
           PopupMenuButton<String>(
             onSelected: (v) => switch (v) {
-              'copiar_limpas' => _copiarTodas('limpa_link'),
               'refazer' => _refazer(),
               'entregar' => _entregarDireto(),
               'cancelar' => _cancelar(),
               _ => null,
             },
             itemBuilder: (_) => [
-              if (e.cenas.any((c) => e.fotos[c]?['limpa_link'] != null))
-                PopupMenuItem(
-                    value: 'copiar_limpas',
-                    child: Text(n == 0 ? 'Copiar todas sem marca (pra entregar)' : 'Copiar as $n selecionadas sem marca (pra entregar)')),
               if (podeAgir) const PopupMenuItem(value: 'refazer', child: Text('Gerar de novo (selecionadas ou com erro)')),
               if (e.emAberto && !e.gerando && (n > 0 || e.escolhidas.isNotEmpty))
                 const PopupMenuItem(value: 'entregar', child: Text('Entregar sem Pix (pago por fora)')),
