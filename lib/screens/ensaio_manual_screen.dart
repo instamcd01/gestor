@@ -125,13 +125,15 @@ class _Repo {
   Future<EnsaioManual> buscar(String id) async =>
       EnsaioManual.fromMap(await supabase.from('ensaio_natal').select(_cols).eq('id', id).single());
 
-  Future<String> criar(String tel, String pet, String fotoB64, String? pessoaB64, String? pedido) async {
+  Future<String> criar(String tel, String pet, String fotoB64, String? pessoaB64, String? pedido, List<String> outrosPets) async {
     final r = await supabase.rpc('ensaio_natal_manual_criar', params: {
       'p_telefone': tel,
       'p_pet_nome': pet,
       'p_foto_b64': fotoB64,
       'p_tutor_b64': pessoaB64,
       'p_pedido_especial': pedido,
+      // 17/12: cliente com 2+ pets manda uma foto de cada; o robô põe todos juntos na mesma cena.
+      'p_pets_extra': outrosPets.isEmpty ? null : outrosPets,
     });
     return r['id'] as String;
   }
@@ -260,6 +262,7 @@ class _NovoEnsaioState extends State<_NovoEnsaio> {
   final _pet = TextEditingController();
   final _pedido = TextEditingController();
   XFile? _foto, _pessoa;
+  final List<XFile?> _outros = [];
   bool _salvando = false;
 
   @override
@@ -283,7 +286,8 @@ class _NovoEnsaioState extends State<_NovoEnsaio> {
     try {
       final foto = base64Encode(await _foto!.readAsBytes());
       final pessoa = _pessoa == null ? null : base64Encode(await _pessoa!.readAsBytes());
-      final id = await _Repo().criar(_tel.text, _pet.text.trim(), foto, pessoa, _pedido.text.trim().isEmpty ? null : _pedido.text.trim());
+      final outros = <String>[for (final o in _outros.whereType<XFile>()) base64Encode(await o.readAsBytes())];
+      final id = await _Repo().criar(_tel.text, _pet.text.trim(), foto, pessoa, _pedido.text.trim().isEmpty ? null : _pedido.text.trim(), outros);
       if (mounted) Navigator.pop(context, id);
     } catch (e) {
       if (mounted) setState(() => _salvando = false);
@@ -318,9 +322,28 @@ class _NovoEnsaioState extends State<_NovoEnsaio> {
           padding: const EdgeInsets.all(16),
           children: [
             _botaoFoto('Foto do pet *', 'De frente e bem iluminada', _foto, (x) => _foto = x),
+            for (var i = 0; i < _outros.length; i++)
+              _botaoFoto('Foto do ${i + 2}º pet', 'Uma foto de cada pet, de frente', _outros[i], (x) => x == null ? _outros.removeAt(i) : _outros[i] = x),
+            if (_outros.length < 3)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.pets),
+                  label: const Text('Tem mais de 1 pet? Adicionar outro pet'),
+                  onPressed: () async {
+                    final x = await _escolher();
+                    if (x != null && mounted) setState(() => _outros.add(x));
+                  },
+                ),
+              ),
             _botaoFoto('Foto da pessoa (opcional)', 'Libera "Com a família" e "Pijama em família"', _pessoa, (x) => _pessoa = x),
             const SizedBox(height: 12),
-            TextField(controller: _pet, decoration: const InputDecoration(labelText: 'Nome do pet *', border: OutlineInputBorder())),
+            TextField(
+                controller: _pet,
+                decoration: InputDecoration(
+                    labelText: _outros.isEmpty ? 'Nome do pet *' : 'Nome dos pets *',
+                    hintText: _outros.isEmpty ? null : 'Ex.: Mel e Thor',
+                    border: const OutlineInputBorder())),
             const SizedBox(height: 12),
             TextField(
               controller: _tel,
