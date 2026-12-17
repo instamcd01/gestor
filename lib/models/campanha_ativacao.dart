@@ -34,6 +34,10 @@ class CampanhaAtivacao {
   final List<String> modeloVariaveis;
   final String? modeloTexto;
 
+  /// Imagem do envio MANUAL (17/12): ao tocar em enviar, o Gestor no Windows
+  /// copia a imagem pro Ctrl+V e abre o WhatsApp com o texto.
+  final String? imagemManualUrl;
+
   bool get arquivada => arquivadaEm != null;
 
   CampanhaAtivacao({
@@ -50,6 +54,7 @@ class CampanhaAtivacao {
     this.modeloImagemUrl,
     this.modeloVariaveis = const ['nome'],
     this.modeloTexto,
+    this.imagemManualUrl,
   });
 
   factory CampanhaAtivacao.fromSupabase(Map<String, dynamic> row) {
@@ -67,6 +72,7 @@ class CampanhaAtivacao {
       modeloImagemUrl: row['modelo_imagem_url'] as String?,
       modeloVariaveis: (row['modelo_variaveis'] as List?)?.map((e) => e.toString()).toList() ?? const ['nome'],
       modeloTexto: row['modelo_texto'] as String?,
+      imagemManualUrl: row['imagem_manual_url'] as String?,
     );
   }
 }

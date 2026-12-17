@@ -12,6 +12,7 @@ import '../providers/branding_provider.dart';
 import '../repositories/campanha_ativacao_repository.dart';
 import '../utils/planilha_utils.dart';
 import '../utils/produto_validators.dart';
+import '../utils/copiar_imagem.dart';
 import '../utils/telefone_utils.dart';
 import '../widgets/aviso_banner.dart';
 import '../widgets/estado_erro_lista.dart';
@@ -778,6 +779,20 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
     // intermediário — tenta esse primeiro, cai pro `wa.me` só se o
     // WhatsApp não estiver instalado (esquema `whatsapp://` não resolve
     // nesse caso).
+    // Campanha com imagem no envio manual (17/12): copia a imagem antes de abrir
+    // o WhatsApp; na conversa é só Ctrl+V (a imagem leva o texto como legenda).
+    final imagem = widget.campanha.imagemManualUrl;
+    if (imagem != null && imagem.isNotEmpty) {
+      final copiou = await copiarImagemParaAreaDeTransferencia(imagem);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(copiou
+              ? 'Imagem copiada! Na conversa, aperte Ctrl+V antes de enviar o texto.'
+              : 'Esta campanha tem imagem: anexe a imagem na conversa antes de enviar o texto.'),
+        ));
+      }
+    }
     final uriApp = Uri.parse('whatsapp://send?phone=$telefoneNormalizado&text=$texto');
     final uriWeb = Uri.parse('https://wa.me/$telefoneNormalizado?text=$texto');
     if (await canLaunchUrl(uriApp)) {
