@@ -23,17 +23,6 @@ const _cenas = <String, (int, String)>{
   'gorro': (6, 'Foto de perfil (gorro)'),
 };
 
-/// Pose sob medida (fora dos 6, ex.: "rosto"): número 7 e o nome do estilo.
-String _rotulo(String c) {
-  final k = _cenas[c];
-  if (k != null) return '${k.$1} · ${k.$2}';
-  final n = c.replaceAll('_', ' ');
-  return '7 · ${n.isEmpty ? c : n[0].toUpperCase() + n.substring(1)}';
-}
-
-List<String> _ordenar(Iterable<String> s) =>
-    [..._cenas.keys.where(s.contains), ...(s.where((c) => !_cenas.containsKey(c)).toList()..sort())];
-
 double? _valor(int n) => n <= 0 ? null : n == 1 ? 9.90 : n <= 3 ? 19.90 : 34.90;
 String _reais(double v) => 'R\$ ${v.toStringAsFixed(2).replaceAll('.', ',')}';
 
@@ -79,6 +68,32 @@ class EnsaioManual {
     final s = {...pendentes, ...fotos.keys};
     if (s.isEmpty) s.addAll(temPessoa ? _cenas.keys : ['cenario', 'noel', 'treno', 'gorro']);
     return _ordenar(s);
+  }
+
+  /// Mesma regra do banco (_ensaio_natal_manual_rotulos): só os 6 cenários → 1 a 6 fixo;
+  /// com pose sob medida → 1, 2, 3… pela ordem (resultados.ordem, cenários padrão, resto alfabético).
+  List<String> _ordenar(Iterable<String> s) {
+    final ordem = List<String>.from(resultados['ordem'] ?? const []);
+    int pos(String c) => ordem.contains(c) ? ordem.indexOf(c) : 1 << 20;
+    return s.toSet().toList()
+      ..sort((a, b) {
+        final p = pos(a).compareTo(pos(b));
+        if (p != 0) return p;
+        final n = (_cenas[a]?.$1 ?? 99).compareTo(_cenas[b]?.$1 ?? 99);
+        return n != 0 ? n : a.compareTo(b);
+      });
+  }
+
+  List<String> ordenar(Iterable<String> s) => _ordenar(s);
+
+  String rotulo(String c) {
+    final todas = cenas;
+    final sob = todas.any((x) => !_cenas.containsKey(x));
+    final n = sob ? todas.indexOf(c) + 1 : _cenas[c]?.$1 ?? 0;
+    final nomes = Map<String, dynamic>.from(resultados['nomes'] ?? const {});
+    var nome = nomes[c] as String? ?? _cenas[c]?.$2 ?? c.replaceAll('_', ' ');
+    if (nome.isNotEmpty) nome = nome[0].toUpperCase() + nome.substring(1);
+    return '$n · $nome';
   }
 
   String get statusTexto => switch (status) {
@@ -401,8 +416,8 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
     if (mounted) setState(() => _ocupado = false);
   }
 
-  List<String> get _selOrdenada => _ordenar(_sel);
-  String _nomes(List<String> l) => l.map(_rotulo).join(', ');
+  List<String> get _selOrdenada => _e!.ordenar(_sel);
+  String _nomes(List<String> l) => l.map(_e!.rotulo).join(', ');
 
   Future<bool> _confirmar(String titulo, String texto, String botao, {Widget? extra}) async =>
       await showDialog<bool>(
@@ -440,28 +455,53 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
     if (ok) await _acao('ensaio_natal_manual_enviar_previas', {'p_estilos': l, 'p_com_texto': comTexto}, 'Prévias na fila de envio');
   }
 
+  /// Campo do valor (já com o preço do pacote): dá pra mudar na hora (ex.: 2 fotos por R$ 14,90).
+  Widget _campoValor(TextEditingController c) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: TextField(
+          controller: c,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Valor (R\$)', helperText: 'Pode mudar se combinou outro preço', border: OutlineInputBorder()),
+        ),
+      );
+
+  double? _lerValor(TextEditingController c) {
+    final v = double.tryParse(c.text.trim().replaceAll('R\$', '').replaceAll(' ', '').replaceAll(',', '.'));
+    if (v == null || v < 1) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Valor inválido')));
+      return null;
+    }
+    return double.parse(v.toStringAsFixed(2));
+  }
+
   Future<void> _cobrar() async {
     final l = _selOrdenada;
-    final v = _valor(l.length)!;
+    final c = TextEditingController(text: _valor(l.length)!.toStringAsFixed(2).replaceAll('.', ','));
     final aviso = switch (l.length) {
-      2 => '\n\n⚠️ 2 fotos custam o mesmo que o pacote de 3: dá pra oferecer mais 1.',
-      4 || 5 => '\n\n⚠️ ${l.length} fotos custam o mesmo que as 6: dá pra oferecer as que faltam.',
+      2 => '\n\nPreço do pacote: 2 fotos = R\$ 19,90 (o mesmo de 3).',
+      4 || 5 => '\n\nPreço do pacote: ${l.length} fotos = R\$ 34,90 (o mesmo de 6).',
       _ => '',
     };
-    final ok = await _confirmar('Cobrar ${_reais(v)}?',
-        'O cliente recebe a lista (${_nomes(l)}) e o Pix de ${_reais(v)}. Pagou, as fotos saem sozinhas em alta e sem marca.$aviso',
-        'Mandar Pix');
-    if (ok) await _acao('ensaio_natal_manual_cobrar', {'p_estilos': l}, 'Pix sendo gerado (sai em alguns segundos)');
+    final ok = await _confirmar('Cobrar ${l.length} foto${l.length > 1 ? 's' : ''}?',
+        'O cliente recebe a lista (${_nomes(l)}) e o Pix. Pagou, as fotos saem sozinhas em alta e sem marca.$aviso',
+        'Mandar Pix',
+        extra: _campoValor(c));
+    final v = ok ? _lerValor(c) : null;
+    c.dispose();
+    if (v != null) await _acao('ensaio_natal_manual_cobrar', {'p_estilos': l, 'p_valor': v}, 'Pix de ${_reais(v)} sendo gerado (sai em alguns segundos)');
   }
 
   Future<void> _entregarDireto() async {
     final e = _e!;
     final l = _sel.isNotEmpty ? _selOrdenada : e.escolhidas;
     if (l.isEmpty) return;
+    final c = TextEditingController(text: (e.valor ?? _valor(l.length)!).toStringAsFixed(2).replaceAll('.', ','));
     final ok = await _confirmar('Entregar sem Pix?',
-        'Use quando o cliente já pagou (Pix por fora, dinheiro). Vão em alta e sem marca: ${_nomes(l)} (${_reais(_valor(l.length)!)}).',
-        'Entregar');
-    if (ok) await _acao('ensaio_natal_manual_entregar', {'p_estilos': l}, 'Fotos na fila de envio');
+        'Use quando o cliente já pagou (Pix por fora, dinheiro). Vão em alta e sem marca: ${_nomes(l)}.', 'Entregar',
+        extra: _campoValor(c));
+    final v = ok ? _lerValor(c) : null;
+    c.dispose();
+    if (v != null) await _acao('ensaio_natal_manual_entregar', {'p_estilos': l, 'p_valor': v}, 'Fotos na fila de envio');
   }
 
   Future<void> _refazer() async {
@@ -489,7 +529,7 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
             Padding(
               padding: const EdgeInsets.all(8),
               child: Row(children: [
-                Expanded(child: Text('${_rotulo(cena)} (alta, sem marca)')),
+                Expanded(child: Text('${_e!.rotulo(cena)} (alta, sem marca)')),
                 TextButton.icon(
                   icon: const Icon(Icons.download),
                   label: const Text('Baixar'),
@@ -547,7 +587,7 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
               color: Colors.black54,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               child: Text(
-                '${_rotulo(cena)}${marcas.isEmpty ? '' : '\n${marcas.join(' · ')}'}',
+                '${e.rotulo(cena)}${marcas.isEmpty ? '' : '\n${marcas.join(' · ')}'}',
                 style: const TextStyle(color: Colors.white, fontSize: 12),
               ),
             ),
@@ -655,7 +695,7 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
                     child: FilledButton.icon(
                       onPressed: n == 0 || _ocupado ? null : _cobrar,
                       icon: const Icon(Icons.pix),
-                      label: Text(n == 0 ? 'Cobrar' : 'Cobrar $n · ${_reais(_valor(n)!)}'),
+                      label: Text(n == 0 ? 'Cobrar' : 'Cobrar $n foto${n > 1 ? 's' : ''}'),
                     ),
                   ),
                 ]),
