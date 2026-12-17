@@ -405,7 +405,7 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
     _carregar();
     _timer = Timer.periodic(const Duration(seconds: 8), (_) {
       final e = _e;
-      if (e != null && (e.gerando || e.status.startsWith('aguardando'))) _carregar();
+      if (e != null && (e.gerando || e.status.startsWith('aguardando') || e.resultados['remoldurar'] != null)) _carregar();
     });
   }
 
@@ -544,6 +544,31 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
     }
   }
 
+  /// 17/12: tirar o "Feliz Natal! com amor, …" ou trocar o nome numa foto (o robô refaz a partir da foto crua).
+  Future<void> _editarTexto(String cena, Map f) async {
+    final nome = TextEditingController(text: (f['texto'] as String?) ?? _e!.petNome);
+    final r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Texto da foto ${_e!.rotulo(cena)}'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('A foto leva "Feliz Natal! com amor, <nome>". Troque o nome ou tire o texto.'),
+          const SizedBox(height: 12),
+          TextField(controller: nome, decoration: const InputDecoration(labelText: 'Nome no texto', border: OutlineInputBorder())),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Voltar')),
+          TextButton(onPressed: () => Navigator.pop(ctx, '__sem__'), child: const Text('Tirar o texto')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, nome.text.trim()), child: const Text('Trocar o nome')),
+        ],
+      ),
+    );
+    if (r == null || r.isEmpty) return;
+    await _acao('ensaio_natal_manual_remoldurar',
+        {'p_estilo': cena, 'p_nome': r == '__sem__' ? null : r, 'p_sem_texto': r == '__sem__'},
+        'Pedido enviado: em ~1 minuto a foto aparece atualizada (prévia e alta).');
+  }
+
   void _ver(String cena, Map f) => showDialog(
         context: context,
         builder: (ctx) => Dialog(
@@ -552,8 +577,16 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
             Flexible(child: InteractiveViewer(child: Image.network(f['limpa_link'] ?? f['previa_link']))),
             Padding(
               padding: const EdgeInsets.all(8),
-              child: Row(children: [
-                Expanded(child: Text('${_e!.rotulo(cena)} (alta, sem marca)')),
+              child: Wrap(spacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Text('${_e!.rotulo(cena)} (alta, sem marca)'),
+                TextButton.icon(
+                  icon: const Icon(Icons.text_fields),
+                  label: const Text('Tirar/trocar o texto'),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _editarTexto(cena, f);
+                  },
+                ),
                 // cliente que fala pelo WhatsApp pessoal (sem conversa no número da loja): baixa e manda à mão
                 TextButton.icon(
                   icon: const Icon(Icons.download_outlined),
@@ -580,6 +613,8 @@ class _DetalheEnsaioState extends State<_DetalheEnsaio> {
     final marcas = [
       if (e.previasEnviadas.contains(cena)) 'prévia enviada',
       if (e.escolhidas.contains(cena)) 'escolhida',
+      if ((e.resultados['remoldurar'] as Map?)?.containsKey(cena) ?? false) 'atualizando o texto…',
+      if (f?['erro_texto'] != null) 'erro no texto',
     ];
     return InkWell(
       onTap: pronta && e.emAberto && e.status != 'aguardando_pagamento' && e.status != 'aguardando_pix'
