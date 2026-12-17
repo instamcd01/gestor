@@ -23,6 +23,7 @@ import '../screens/notificacoes_screen.dart';
 import '../screens/planejamento_screen.dart';
 import '../screens/produtos_screen.dart';
 import '../screens/redes_sociais_screen.dart';
+import '../screens/ensaio_manual_screen.dart';
 import '../screens/usuarios_screen.dart';
 import '../screens/vendas_screen.dart';
 
@@ -140,6 +141,14 @@ final List<AppDestino> appDestinos = [
     titulo: 'Redes Sociais',
     icone: Icons.photo_camera_outlined,
     builder: (_) => const RedesSociaisScreen(),
+    papeisPermitidos: ['dono', 'gerente'],
+    modulos: [Modulos.conteudoSocial],
+  ),
+  // Ensaio de Natal manual (17/12, temporário: tirar depois do Natal). Só lojas com Redes Sociais (Delivery Pet).
+  AppDestino(
+    titulo: 'Ensaio de Natal',
+    icone: Icons.auto_awesome,
+    builder: (_) => const EnsaioManualScreen(),
     papeisPermitidos: ['dono', 'gerente'],
     modulos: [Modulos.conteudoSocial],
   ),
