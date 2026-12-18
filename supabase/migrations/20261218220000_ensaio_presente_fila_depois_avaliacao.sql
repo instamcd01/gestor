@@ -50,6 +50,8 @@ as $function$
 declare f record; v_cv conversas%rowtype; v_n integer := 0;
 begin
   if now() > '2026-12-23 23:59:59-03' then return 0; end if;
+  -- só das 8h às 20h (horário de Brasília)
+  if extract(hour from now() at time zone 'America/Sao_Paulo') not between 8 and 19 then return 0; end if;
   for f in select * from ensaio_natal_presente_fila
             where enviado_em is null and descartado is null and entregue_em <= now() - interval '1 hour'
             order by entregue_em for update skip locked loop
@@ -67,7 +69,10 @@ begin
      order by updated_at desc limit 1;
     continue when v_cv.id is null;
     continue when coalesce(v_cv.estado, '') = 'atendente';
-    continue when (v_cv.contexto->>'robo_pausado_ate')::timestamptz > now();
+    -- pausa por mensagem do Lucas pelo celular (12 h) segura o presente só por 1 h depois da última dele
+    continue when (v_cv.contexto->>'robo_pausado_ate')::timestamptz > now()
+      and exists (select 1 from mensagens where conversa_id = v_cv.id and direcao = 'outgoing'
+                   and metadata->>'origem' = 'loja_celular' and created_at > now() - interval '1 hour');
     -- "favorzinho" sem resposta: espera no máximo 1 h ('ate' = pedido + 24 h); depois o presente vai assim mesmo,
     -- senão a janela de 24 h fecha e quem não responde a avaliação ficaria sem presente.
     continue when v_cv.contexto ? 'favor_avaliacao' and (v_cv.contexto->'favor_avaliacao'->>'ate')::timestamptz > now() + interval '23 hours';
