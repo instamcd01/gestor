@@ -42,13 +42,20 @@ enum CampoCartaoContato {
   valorReferencia('Valor gasto no histórico'),
   notaInterna('Nota interna (produto/ciclo)'),
   pedidosNaCampanha('Pedidos e valor desde que entrou na campanha'),
-  status('Status de ativação');
+  status('Status de ativação'),
+  compras('Compras (total e último pedido)'),
+  pets('Pets'),
+  contatoRecente('Contato recente (WhatsApp e outras campanhas)');
 
   final String rotulo;
   const CampoCartaoContato(this.rotulo);
 }
 
 const _chaveCamposCartaoContato = 'campanha_campos_cartao_contato';
+// Campos criados em 18/12 (compras, pets, contato recente): entram ligados
+// uma vez também pra quem já tinha personalizado o card.
+const _chaveCamposNovos1812 = 'campanha_campos_cartao_novos_1812';
+const _camposNovos1812 = [CampoCartaoContato.compras, CampoCartaoContato.pets, CampoCartaoContato.contatoRecente];
 // "Esconder enviados" lembrado neste aparelho, pra qualquer campanha — antes
 // voltava desligado toda vez que a tela abria (reclamação do usuário 09/10).
 const _chaveEsconderEnviados = 'campanha_esconder_enviados';
@@ -98,6 +105,7 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
   // não é um dado da campanha em si. Começa com tudo visível (igual ao
   // comportamento antes dessa tela existir) até carregar o que foi salvo.
   Set<CampoCartaoContato> _camposCartao = CampoCartaoContato.values.toSet();
+  Map<String, DetalhesContatoCampanha> _detalhes = const {};
 
   late bool _envioAutomatico = widget.campanha.envioAutomatico;
   bool _salvandoEnvioAutomatico = false;
@@ -483,6 +491,12 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
         // — ignora em vez de quebrar o carregamento dos outros.
       }
     }
+    if (prefs.getBool(_chaveCamposNovos1812) != true) {
+      campos.addAll(_camposNovos1812);
+      await prefs.setStringList(_chaveCamposCartaoContato, campos.map((c) => c.name).toList());
+      await prefs.setBool(_chaveCamposNovos1812, true);
+      if (!mounted) return;
+    }
     setState(() => _camposCartao = campos);
   }
 
@@ -539,6 +553,18 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
     _futuroPreviaOficial = CampanhaAtivacaoRepository().previaEnvioOficial(widget.campanha.id);
     _contatosCache = null;
     _primeiraSelecaoFeita = false;
+    _carregarDetalhes();
+  }
+
+  /// Compras/pets/contato recente — completa os cards quando chega; se der
+  /// erro, os cards ficam só com o básico (a lista não depende disso).
+  Future<void> _carregarDetalhes() async {
+    try {
+      final d = await CampanhaAtivacaoRepository().detalhesContatos(widget.campanha.id);
+      if (mounted) setState(() => _detalhes = d);
+    } catch (e) {
+      debugPrint('campanha_contatos_detalhes: $e');
+    }
   }
 
   Future<void> _marcarEnviado(ContatoCampanha c, bool enviado) async {
@@ -1126,6 +1152,7 @@ class _CampanhaDetalheScreenState extends State<CampanhaDetalheScreen> {
                               c: c,
                               selecionado: c.contatoId == _contatoSelecionadoId,
                               camposVisiveis: _camposCartao,
+                              detalhes: _detalhes[c.contatoId],
                               onSelecionar: () => _selecionarContato(c),
                               onMarcarEnviado: (enviado) => _marcarEnviado(c, enviado),
                             )),
@@ -1555,6 +1582,7 @@ class _CartaoContato extends StatefulWidget {
   final ContatoCampanha c;
   final bool selecionado;
   final Set<CampoCartaoContato> camposVisiveis;
+  final DetalhesContatoCampanha? detalhes;
   final VoidCallback onSelecionar;
   final Future<void> Function(bool enviado) onMarcarEnviado;
   const _CartaoContato({
@@ -1562,6 +1590,7 @@ class _CartaoContato extends StatefulWidget {
     required this.c,
     required this.selecionado,
     required this.camposVisiveis,
+    this.detalhes,
     required this.onSelecionar,
     required this.onMarcarEnviado,
   });
@@ -1572,6 +1601,89 @@ class _CartaoContato extends StatefulWidget {
 
 class _CartaoContatoState extends State<_CartaoContato> {
   bool _atualizandoEnviado = false;
+
+  static const _nomesCanal = {
+    'loja_fisica': 'loja',
+    'app': 'loja',
+    'site_proprio': 'site',
+    'site': 'site',
+    'whatsapp': 'WhatsApp',
+    'ifood': 'iFood',
+    '99food': '99Food',
+  };
+
+  static String _haQuanto(DateTime d) {
+    final dias = DateTime.now().difference(d).inDays;
+    if (dias <= 0) return 'hoje';
+    if (dias == 1) return 'ontem';
+    if (dias < 60) return 'há $dias dias';
+    final meses = (dias / 30).floor();
+    return 'há $meses meses';
+  }
+
+  static String _dataCurta(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+
+  /// Linhas de compras, pets e contato recente (cada uma só se o campo
+  /// estiver ligado no "Personalizar card" e tiver dado).
+  List<Widget> _linhasDetalhes(BuildContext context, DetalhesContatoCampanha d) {
+    final cor = Theme.of(context).colorScheme.onSurfaceVariant;
+    final estilo = TextStyle(fontSize: 12, color: cor);
+    Widget linha(IconData icone, String texto, {int maxLinhas = 2}) => Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icone, size: 14, color: cor)),
+              const SizedBox(width: 6),
+              Expanded(child: Text(texto, style: estilo, maxLines: maxLinhas, overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+        );
+    final campos = widget.camposVisiveis;
+    final linhas = <Widget>[];
+
+    if (campos.contains(CampoCartaoContato.compras)) {
+      if (d.pedidos == 0) {
+        linhas.add(linha(Icons.shopping_bag_outlined, 'Nenhum pedido registrado'));
+      } else {
+        final total = d.totalGasto != null ? ' · ${_formatarReais(d.totalGasto!)} no total' : '';
+        final desde = d.primeiroPedidoEm != null && d.pedidos > 1 ? ' · cliente desde ${d.primeiroPedidoEm!.month.toString().padLeft(2, '0')}/${d.primeiroPedidoEm!.year}' : '';
+        linhas.add(linha(Icons.shopping_bag_outlined, '${d.pedidos} pedido${d.pedidos == 1 ? '' : 's'}$total$desde'));
+        if (d.ultimoPedidoEm != null) {
+          final canal = _nomesCanal[d.ultimoCanal] ?? d.ultimoCanal;
+          final valor = d.ultimoValor != null ? ' · ${_formatarReais(d.ultimoValor!)}' : '';
+          final itens = d.ultimoItens != null ? ': ${d.ultimoItens}' : '';
+          linhas.add(linha(Icons.history,
+              'Último ${_haQuanto(d.ultimoPedidoEm!)} (${_dataCurta(d.ultimoPedidoEm!)})${canal != null ? ' pelo $canal' : ''}$valor$itens'));
+        }
+      }
+    }
+
+    if (campos.contains(CampoCartaoContato.pets)) {
+      if (d.pets != null) {
+        linhas.add(linha(Icons.pets, d.pets!));
+      } else if (d.compraPara != null) {
+        linhas.add(linha(Icons.pets, 'Sem pet cadastrado · compra pra ${d.compraPara}'));
+      }
+    }
+
+    if (campos.contains(CampoCartaoContato.contatoRecente)) {
+      if (d.ultimaMsgEm != null) {
+        final quem = d.ultimaMsgDe == 'cliente' ? 'Cliente escreveu' : 'Loja mandou';
+        final texto = d.ultimaMsgTexto != null ? ': "${d.ultimaMsgTexto}"' : '';
+        linhas.add(linha(Icons.chat_bubble_outline, '$quem ${_haQuanto(d.ultimaMsgEm!)} (${_dataCurta(d.ultimaMsgEm!)})$texto'));
+      } else {
+        linhas.add(linha(Icons.chat_bubble_outline, 'Nunca conversou no WhatsApp da loja'));
+      }
+      if (d.outrasCampanhas.isNotEmpty) {
+        final lista = d.outrasCampanhas
+            .map((o) => '${o.nome.split(' — ').first} (${_dataCurta(o.enviadoEm)}, ${o.respondeu ? 'respondeu' : 'não respondeu'})')
+            .join(' · ');
+        linhas.add(linha(Icons.campaign_outlined, 'Recebeu: $lista', maxLinhas: 3));
+      }
+    }
+    return linhas;
+  }
 
   Future<void> _alternarEnviado(bool? valor) async {
     final novoValor = valor ?? false;
@@ -1654,6 +1766,7 @@ class _CartaoContatoState extends State<_CartaoContato> {
                         style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
                       ),
                     ],
+                    if (widget.detalhes != null) ..._linhasDetalhes(context, widget.detalhes!),
                     if (widget.camposVisiveis.contains(CampoCartaoContato.valorReferencia) &&
                         c.valorReferencia != null &&
                         c.valorReferencia! > 0)

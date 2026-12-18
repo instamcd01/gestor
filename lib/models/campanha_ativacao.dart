@@ -305,3 +305,82 @@ class ProdutoLinkCampanha {
   factory ProdutoLinkCampanha.fromJson(Map<String, dynamic> json) =>
       ProdutoLinkCampanha(id: json['id'] as String, rotulo: json['rotulo'] as String);
 }
+
+/// Informação extra do contato pro card da campanha (função
+/// `campanha_contatos_detalhes`, buscada à parte da lista — se falhar, o card
+/// continua só com o básico). Compras é o histórico todo do cliente (todos os
+/// cadastros dele com o mesmo celular), não só desde que entrou na campanha.
+class DetalhesContatoCampanha {
+  final int pedidos;
+  final double? totalGasto;
+  final DateTime? primeiroPedidoEm;
+  final DateTime? ultimoPedidoEm;
+  final String? ultimoCanal;
+  final double? ultimoValor;
+  final String? ultimoItens;
+
+  /// Pets cadastrados ("Thor (Cão, Golden)").
+  final String? pets;
+
+  /// Sem pet cadastrado: espécie dos produtos que ele compra (cão, gato, cão e gato).
+  final String? compraPara;
+  final DateTime? ultimaMsgEm;
+
+  /// 'cliente' ou 'loja'.
+  final String? ultimaMsgDe;
+  final String? ultimaMsgTexto;
+  final List<CampanhaRecebida> outrasCampanhas;
+
+  const DetalhesContatoCampanha({
+    this.pedidos = 0,
+    this.totalGasto,
+    this.primeiroPedidoEm,
+    this.ultimoPedidoEm,
+    this.ultimoCanal,
+    this.ultimoValor,
+    this.ultimoItens,
+    this.pets,
+    this.compraPara,
+    this.ultimaMsgEm,
+    this.ultimaMsgDe,
+    this.ultimaMsgTexto,
+    this.outrasCampanhas = const [],
+  });
+
+  static DateTime? _data(dynamic v) => v == null ? null : DateTime.tryParse(v as String)?.toLocal();
+
+  factory DetalhesContatoCampanha.fromJson(Map<String, dynamic> j) => DetalhesContatoCampanha(
+        pedidos: (j['pedidos'] as num?)?.toInt() ?? 0,
+        totalGasto: (j['total_gasto'] as num?)?.toDouble(),
+        primeiroPedidoEm: _data(j['primeiro_pedido_em']),
+        ultimoPedidoEm: _data(j['ultimo_pedido_em']),
+        ultimoCanal: j['ultimo_canal'] as String?,
+        ultimoValor: (j['ultimo_valor'] as num?)?.toDouble(),
+        ultimoItens: j['ultimo_itens'] as String?,
+        pets: j['pets'] as String?,
+        compraPara: j['compra_para'] as String?,
+        ultimaMsgEm: _data(j['ultima_msg_em']),
+        ultimaMsgDe: j['ultima_msg_de'] as String?,
+        ultimaMsgTexto: j['ultima_msg_texto'] as String?,
+        outrasCampanhas: (j['outras_campanhas'] as List<dynamic>?)
+                ?.map((e) => CampanhaRecebida.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            const [],
+      );
+}
+
+class CampanhaRecebida {
+  final String nome;
+  final DateTime enviadoEm;
+
+  /// Mandou mensagem pra loja em até 3 dias depois do envio.
+  final bool respondeu;
+
+  const CampanhaRecebida({required this.nome, required this.enviadoEm, required this.respondeu});
+
+  factory CampanhaRecebida.fromJson(Map<String, dynamic> j) => CampanhaRecebida(
+        nome: j['nome'] as String? ?? '',
+        enviadoEm: DateTime.parse(j['enviado_em'] as String).toLocal(),
+        respondeu: j['respondeu'] as bool? ?? false,
+      );
+}

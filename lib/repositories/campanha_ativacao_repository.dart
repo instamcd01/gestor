@@ -145,6 +145,17 @@ class CampanhaAtivacaoRepository {
     return (data as List).map((row) => ContatoCampanha.fromSupabase(row as Map<String, dynamic>)).toList();
   }
 
+  /// Compras, pets e contato recente de cada contato (por contato_id) — à
+  /// parte de [listarContatos] pra lista não depender disso.
+  Future<Map<String, DetalhesContatoCampanha>> detalhesContatos(String campanhaId) async {
+    final data = await supabase.rpc('campanha_contatos_detalhes', params: {'p_campanha_id': campanhaId});
+    return {
+      for (final row in (data as List).cast<Map<String, dynamic>>())
+        row['contato_id'] as String:
+            DetalhesContatoCampanha.fromJson((row['detalhes'] as Map?)?.cast<String, dynamic>() ?? const {}),
+    };
+  }
+
   /// Marca contatos como enviados agora — usado depois que o time confirma
   /// que a mensagem de convite foi de fato disparada pra esses telefones
   /// (o envio em si é manual/externo por enquanto, ver decisão pendente
