@@ -4,7 +4,7 @@
 -- Agora: o "entregue" só põe o pedido numa fila; a cada 5 min o robô manda o presente quando
 --  - já passou 1 h da entrega;
 --  - a janela está aberta (cliente escreveu há menos de 23 h);
---  - o "favorzinho" da avaliação não está esperando resposta e a conversa está parada há 20 min;
+--  - o "favorzinho" da avaliação foi respondido (ou ficou 1 h sem resposta) e a conversa está parada há 20 min;
 --  - não está pausada / com atendente / com "Tive um problema" nesse pedido.
 -- Quem conversa com a loja recebe, mesmo sem aceite de lembrete (a janela foi aberta pelo cliente).
 
@@ -68,7 +68,9 @@ begin
     continue when v_cv.id is null;
     continue when coalesce(v_cv.estado, '') = 'atendente';
     continue when (v_cv.contexto->>'robo_pausado_ate')::timestamptz > now();
-    continue when v_cv.contexto ? 'favor_avaliacao' and (v_cv.contexto->'favor_avaliacao'->>'ate')::timestamptz > now();
+    -- "favorzinho" sem resposta: espera no máximo 1 h ('ate' = pedido + 24 h); depois o presente vai assim mesmo,
+    -- senão a janela de 24 h fecha e quem não responde a avaliação ficaria sem presente.
+    continue when v_cv.contexto ? 'favor_avaliacao' and (v_cv.contexto->'favor_avaliacao'->>'ate')::timestamptz > now() + interval '23 hours';
     continue when not exists (select 1 from mensagens where conversa_id = v_cv.id and direcao = 'incoming'
                                and created_at > now() - interval '23 hours');
     continue when exists (select 1 from mensagens where conversa_id = v_cv.id and created_at > now() - interval '20 minutes');
