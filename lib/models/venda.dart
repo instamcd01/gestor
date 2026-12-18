@@ -561,8 +561,11 @@ class Venda {
   /// Texto da forma de pagamento — o mesmo no detalhe do pedido e no painel
   /// da Fila no PC (um lugar só pra não desalinhar).
   String get resumoFormaPagamento {
-    if (ehMarketplace) {
-      return '$metodoPagamento — ${pagoPeloMarketplace ? "já pago pelo iFood" : "cobrar na entrega"}';
+    // iFood e 99Food (18/12: a 99 mostrava só a forma, e "Cartão de Crédito"
+    // sozinho parecia cobrar na entrega). O status vem do webhook da 99:
+    // dinheiro com entrega da loja fica 'pendente' até entregar.
+    if (ehPlataformaDelivery) {
+      return '$metodoPagamento — ${pagoPeloMarketplace ? "já pago pelo $nomePlataforma, NÃO cobrar" : "cobrar na entrega"}';
     }
     if (pagoOnline) {
       // "Pagamento Online" sozinho não dizia se foi crédito/débito/Pix nem
