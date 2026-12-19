@@ -508,18 +508,34 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
     );
     if (codigo == null || codigo.isEmpty || _venda.idVenda == null || !mounted) return;
 
-    setState(() => _processando = true);
+    setState(() {
+      _processando = true;
+      _venda = _venda.copyWith(codigoConfirmacaoStatus: 'pendente');
+    });
     try {
-      await VendaRepository().confirmarComCodigo(_venda.idVenda!, codigo);
-      await Future.delayed(const Duration(seconds: 3));
-      final vendaAtualizada = await VendaRepository().buscarPorId(_venda.idVenda!);
+      final repo = VendaRepository();
+      await repo.confirmarComCodigo(_venda.idVenda!, codigo);
+      // O iFood responde pelo n8n em 4–20 s (às vezes mais de 1 min). Antes a
+      // tela lia aos 3 s fixos, achava 'pendente' e dizia "Código inválido"
+      // de um código certo (19/12). Agora espera o banco gravar valido/invalido.
+      // A 99Food confere no próprio banco, então já volta na 1ª leitura.
+      var vendaAtualizada = await repo.buscarPorId(_venda.idVenda!);
+      final limite = DateTime.now().add(const Duration(seconds: 60));
+      while (vendaAtualizada.codigoConfirmacaoStatus == 'pendente' && DateTime.now().isBefore(limite)) {
+        await Future.delayed(const Duration(seconds: 2));
+        if (!mounted) return;
+        vendaAtualizada = await repo.buscarPorId(_venda.idVenda!);
+      }
       if (!mounted) return;
       setState(() => _venda = vendaAtualizada);
-      final valido = vendaAtualizada.codigoConfirmacaoStatus == 'valido';
+      final status = vendaAtualizada.codigoConfirmacaoStatus;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(valido
+        content: Text(status == 'valido'
             ? 'Código confirmado.'
-            : (vendaAtualizada.codigoConfirmacaoErro ?? 'Código inválido, tente novamente.')),
+            : status == 'invalido'
+                ? (vendaAtualizada.codigoConfirmacaoErro ?? 'Código inválido, tente novamente.')
+                : 'O ${vendaAtualizada.nomePlataforma} ainda não respondeu. Não digite de novo: '
+                    'o resultado aparece aqui quando chegar (atualize a tela em instantes).'),
       ));
     } catch (e) {
       if (mounted) {
@@ -1417,7 +1433,9 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
                       ? 'Código confirmado ✓'
                       : venda.codigoConfirmacaoStatus == 'invalido'
                           ? (venda.codigoConfirmacaoErro ?? 'Código inválido')
-                          : 'Confirme direto aqui — sem precisar abrir o link da ${venda.nomePlataforma}.',
+                          : venda.codigoConfirmacaoStatus == 'pendente'
+                              ? 'Validando o código com o ${venda.nomePlataforma}…'
+                              : 'Confirme direto aqui — sem precisar abrir o link da ${venda.nomePlataforma}.',
                   style: TextStyle(
                     fontSize: 13,
                     color: venda.codigoConfirmacaoStatus == 'valido'
