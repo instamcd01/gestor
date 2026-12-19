@@ -482,9 +482,16 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
   /// aqui dispara a validação de verdade contra a API via trigger no banco;
   /// como a resposta chega assíncrona (n8n), a tela espera um pouco e
   /// recarrega a venda pra mostrar o resultado — não é instantâneo.
-  Future<void> _confirmarComCodigo() async {
+  /// Botão de um toque só quando há código salvo e a última tentativa não
+  /// falhou (se falhou, o cliente provavelmente mudou de código: só digitar).
+  bool _mostrarCodigoSalvo(Venda venda) =>
+      (venda.codigoEntregaSalvo?.isNotEmpty ?? false) && venda.codigoConfirmacaoStatus != 'invalido';
+
+  /// [codigoPronto]: o código salvo do cliente (botão de um toque) — pula o
+  /// diálogo. Sem ele, abre o campo pra digitar (cliente pode ter mudado).
+  Future<void> _confirmarComCodigo({String? codigoPronto}) async {
     final controller = TextEditingController();
-    final codigo = await showDialog<String>(
+    final codigo = codigoPronto ?? await showDialog<String>(
       context: context,
       // Sem autofocus + sem fechar tocando fora: com o teclado aberto (via
       // autofocus) e o diálogo fechando por barrier-dismiss no mesmo frame,
@@ -1446,13 +1453,32 @@ class _VendaDetalhesScreenState extends State<VendaDetalhesScreen> {
                   ),
                 ),
               ),
-              if (venda.codigoConfirmacaoStatus != 'valido')
+              // Sem código salvo: o botão de digitar fica na linha, como antes.
+              if (venda.codigoConfirmacaoStatus != 'valido' && !_mostrarCodigoSalvo(venda))
                 TextButton(
-                  onPressed: _processando ? null : _confirmarComCodigo,
+                  onPressed: _processando ? null : () => _confirmarComCodigo(),
                   child: const Text('Confirmar código'),
                 ),
             ],
           ),
+          // Código que esse cliente já usou (é o mesmo a cada pedido): um toque,
+          // na hora da entrega. Continua conferido pelo marketplace; se o
+          // cliente mudou de código, "Digitar outro código" abre o campo.
+          if (venda.codigoConfirmacaoStatus != 'valido' && _mostrarCodigoSalvo(venda))
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.tonal(
+                  onPressed: _processando ? null : () => _confirmarComCodigo(codigoPronto: venda.codigoEntregaSalvo),
+                  child: Text('Confirmar com ${venda.codigoEntregaSalvo}'),
+                ),
+                TextButton(
+                  onPressed: _processando ? null : () => _confirmarComCodigo(),
+                  child: const Text('Digitar outro código'),
+                ),
+              ],
+            ),
           if (venda.codigoRetiradaExibicao != null && venda.codigoRetiradaExibicao!.isNotEmpty) ...[
             const SizedBox(height: 4),
             Row(

@@ -565,6 +565,7 @@ class VendaRepository {
       telefoneLocalizadorExpiraEm:
           DateTime.tryParse(marketplacePedidoRow?['telefone_localizador_expira_em']?.toString() ?? '')?.toLocal(),
       codigoRetiradaExibicao: marketplacePedidoRow?['codigo_retirada_exibicao']?.toString(),
+      codigoEntregaSalvo: (clienteRow?['codigos_entrega'] as Map?)?[row['canal_venda']]?.toString(),
       linkConfirmacaoEntrega: marketplacePedidoRow?['link_confirmacao_entrega']?.toString(),
       statusPagamento: row['status_pagamento']?.toString(),
       mercadoPagoPaymentTypeId: metadata['mercadoPagoPaymentTypeId']?.toString(),

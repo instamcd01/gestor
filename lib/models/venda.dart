@@ -95,6 +95,10 @@ class Venda {
   final String? telefoneLocalizador; // código de discagem mascarada -- só funciona pra ligar, não WhatsApp
   final DateTime? telefoneLocalizadorExpiraEm;
   final String? codigoRetiradaExibicao; // pickupCode informativo da iFood (não é o código que o lojista digita)
+  /// Código de entrega que este cliente já usou e o marketplace aceitou
+  /// (clientes.codigos_entrega[canal]); é sempre o mesmo por cliente, então
+  /// vira botão de um toque. Pode mudar (cliente trocou de celular).
+  final String? codigoEntregaSalvo;
   final String? linkConfirmacaoEntrega; // handover_page_url da 99Food -- entregador/lojista abre pra confirmar com o cliente, sem código
   final String? statusPagamento; // 'pago' (já cobrado pelo marketplace) / 'pendente' (cobrar na entrega)
   final String? mercadoPagoPaymentTypeId; // credit_card/debit_card/bank_transfer — só em pagamento online do site (Mercado Pago)
@@ -200,6 +204,7 @@ class Venda {
     this.telefoneLocalizador,
     this.telefoneLocalizadorExpiraEm,
     this.codigoRetiradaExibicao,
+    this.codigoEntregaSalvo,
     this.linkConfirmacaoEntrega,
     this.statusPagamento,
     this.mercadoPagoPaymentTypeId,
@@ -293,6 +298,7 @@ class Venda {
     String? telefoneLocalizador,
     DateTime? telefoneLocalizadorExpiraEm,
     String? codigoRetiradaExibicao,
+    String? codigoEntregaSalvo,
     String? linkConfirmacaoEntrega,
     String? statusPagamento,
     String? mercadoPagoPaymentTypeId,
@@ -377,6 +383,7 @@ class Venda {
       telefoneLocalizador: telefoneLocalizador ?? this.telefoneLocalizador,
       telefoneLocalizadorExpiraEm: telefoneLocalizadorExpiraEm ?? this.telefoneLocalizadorExpiraEm,
       codigoRetiradaExibicao: codigoRetiradaExibicao ?? this.codigoRetiradaExibicao,
+      codigoEntregaSalvo: codigoEntregaSalvo ?? this.codigoEntregaSalvo,
       linkConfirmacaoEntrega: linkConfirmacaoEntrega ?? this.linkConfirmacaoEntrega,
       statusPagamento: statusPagamento ?? this.statusPagamento,
       mercadoPagoPaymentTypeId: mercadoPagoPaymentTypeId ?? this.mercadoPagoPaymentTypeId,
